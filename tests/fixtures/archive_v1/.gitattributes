@@ -1,0 +1,2 @@
+# Catalogue identities and Parquet digests are hashes of these exact bytes: never convert them.
+* -text -diff

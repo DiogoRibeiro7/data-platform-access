@@ -1,0 +1,2635 @@
+{
+  "raw": {
+    "read": {
+      "a.json": {
+        "dataset": "example",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "contract_sha256": "215e7f39350c26853ae2c1ed607f0fc5ff90f02af4a6f7d77fc25ba43c1662d6",
+        "files": [
+          {
+            "source_path": "datasets/example/raw/values.csv",
+            "destination": "article/data/example/raw/values.csv",
+            "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+            "size_bytes": 29,
+            "key": "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07"
+          },
+          {
+            "source_path": "datasets/example/raw/notes.txt",
+            "destination": "article/data/example/raw/notes.txt",
+            "sha256": "63e23d2994dd2024bbff2950428eff7d2a39b96cd015cdccc37e0b9d20a034dc",
+            "size_bytes": 15,
+            "key": "sha256/63e23d2994dd2024bbff2950428eff7d2a39b96cd015cdccc37e0b9d20a034dc"
+          }
+        ]
+      },
+      "b.json": {
+        "dataset": "multi-word-2",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "contract_sha256": "fbab572fd3f4bbb10084c6f0d87da159a23eb6730b7c885cc38bed1958bd8a8a",
+        "files": [
+          {
+            "source_path": "datasets/multi-word-2/raw/values.csv",
+            "destination": "another/data/external/values.csv",
+            "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+            "size_bytes": 29,
+            "key": "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07"
+          },
+          {
+            "source_path": "datasets/multi-word-2/raw/empty.csv",
+            "destination": "another/data/empty.csv",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "size_bytes": 0,
+            "key": "sha256/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "source_path": "datasets/multi-word-2/raw/big file.bin",
+            "destination": "another/data/big.bin",
+            "sha256": "dd7e5c49d123e860c8bb7016bada722b5d0baa37ef8b19d5e270cf2a3000c31d",
+            "size_bytes": 1048832,
+            "key": "sha256/dd7e5c49d123e860c8bb7016bada722b5d0baa37ef8b19d5e270cf2a3000c31d"
+          }
+        ]
+      },
+      "c.json": {
+        "dataset": "example",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "contract_sha256": "255e34f3ba750532913cf316190f8235f1f1d60e124cc5f1ab8d868d976e519e",
+        "files": [
+          {
+            "source_path": "datasets/example/raw/values.csv",
+            "destination": "article/data/example/raw/values.csv",
+            "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+            "size_bytes": 29,
+            "key": "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07"
+          }
+        ]
+      },
+      "d.json": {
+        "dataset": "example",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "contract_sha256": "af14e4f5fe724f8457af79078fb48131cfacf87218f90e5daac5c36ea3e1124e",
+        "files": [
+          {
+            "source_path": "datasets/example/raw/values.csv",
+            "destination": "d/raw/values.csv",
+            "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+            "size_bytes": 29,
+            "key": "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07"
+          }
+        ]
+      }
+    },
+    "read refusals": {
+      "not JSON": {
+        "error": "RawDataError",
+        "message": "Invalid consumer contract JSON."
+      },
+      "a list": {
+        "error": "RawDataError",
+        "message": "Invalid consumer contract JSON."
+      },
+      "schema version true": {
+        "error": "RawDataError",
+        "message": "Only canonical v1 registry file-list contracts are supported."
+      },
+      "schema version 2": {
+        "error": "RawDataError",
+        "message": "Only canonical v1 registry file-list contracts are supported."
+      },
+      "another layer": {
+        "error": "RawDataError",
+        "message": "Only canonical v1 registry file-list contracts are supported."
+      },
+      "another repository": {
+        "error": "RawDataError",
+        "message": "Only canonical v1 registry file-list contracts are supported."
+      },
+      "no repository": {
+        "error": "RawDataError",
+        "message": "Only canonical v1 registry file-list contracts are supported."
+      },
+      "an uppercase dataset": {
+        "error": "RawDataError",
+        "message": "Expected a canonical dataset ID and full registry commit."
+      },
+      "an empty dataset": {
+        "error": "RawDataError",
+        "message": "Expected a nonempty string in the consumer contract."
+      },
+      "a numeric dataset": {
+        "error": "RawDataError",
+        "message": "Expected a nonempty string in the consumer contract."
+      },
+      "a branch": {
+        "error": "RawDataError",
+        "message": "Expected a canonical dataset ID and full registry commit."
+      },
+      "a short commit": {
+        "error": "RawDataError",
+        "message": "Expected a canonical dataset ID and full registry commit."
+      },
+      "an uppercase commit": {
+        "error": "RawDataError",
+        "message": "Expected a canonical dataset ID and full registry commit."
+      },
+      "another record": {
+        "error": "RawDataError",
+        "message": "Registry metadata path does not match the dataset."
+      },
+      "a traversing target": {
+        "error": "RawDataError",
+        "message": "Unsafe relative path in the consumer contract."
+      },
+      "a drive target": {
+        "error": "RawDataError",
+        "message": "Unsafe relative path in the consumer contract."
+      },
+      "a reserved target": {
+        "error": "RawDataError",
+        "message": "Reserved destination path in the consumer contract."
+      },
+      "an empty target": {
+        "error": "RawDataError",
+        "message": "Expected a nonempty string in the consumer contract."
+      },
+      "no files": {
+        "error": "RawDataError",
+        "message": "Expected a nonempty canonical file list."
+      },
+      "files as an object": {
+        "error": "RawDataError",
+        "message": "Expected a nonempty canonical file list."
+      },
+      "a file as a string": {
+        "error": "RawDataError",
+        "message": "Expected a JSON object in the consumer contract."
+      },
+      "bytes true": {
+        "error": "RawDataError",
+        "message": "Each canonical file must have an exact byte count."
+      },
+      "bytes negative": {
+        "error": "RawDataError",
+        "message": "Expected a nonnegative integer file size."
+      },
+      "bytes float": {
+        "error": "RawDataError",
+        "message": "Each canonical file must have an exact byte count."
+      },
+      "bytes as text": {
+        "error": "RawDataError",
+        "message": "Each canonical file must have an exact byte count."
+      },
+      "sha256 latest": {
+        "error": "RawDataError",
+        "message": "Expected a lowercase SHA-256 digest."
+      },
+      "sha256 uppercase": {
+        "error": "RawDataError",
+        "message": "Expected a lowercase SHA-256 digest."
+      },
+      "a traversing path": {
+        "error": "RawDataError",
+        "message": "Unsafe relative path in the consumer contract."
+      },
+      "a backslash path": {
+        "error": "RawDataError",
+        "message": "Unsafe relative path in the consumer contract."
+      },
+      "a reserved path": {
+        "error": "RawDataError",
+        "message": "Reserved destination path in the consumer contract."
+      },
+      "an http URL": {
+        "error": "RawDataError",
+        "message": "Canonical URL does not match the pinned registry dataset."
+      },
+      "another host": {
+        "error": "RawDataError",
+        "message": "Canonical URL does not match the pinned registry dataset."
+      },
+      "credentials in the URL": {
+        "error": "RawDataError",
+        "message": "Canonical URL does not match the pinned registry dataset."
+      },
+      "another commit": {
+        "error": "RawDataError",
+        "message": "Canonical URL does not match the pinned registry dataset."
+      },
+      "another dataset": {
+        "error": "RawDataError",
+        "message": "Canonical URL does not match the pinned registry dataset."
+      },
+      "a traversing URL": {
+        "error": "RawDataError",
+        "message": "Unsafe relative path in the consumer contract."
+      },
+      "a query": {
+        "error": "RawDataError",
+        "message": "Canonical URL does not match the pinned registry dataset."
+      },
+      "a fragment": {
+        "error": "RawDataError",
+        "message": "Canonical URL does not match the pinned registry dataset."
+      },
+      "an undecodable URL": {
+        "error": "UnicodeDecodeError",
+        "message": "'utf-8' codec can't decode byte 0xff in position 82: invalid start byte"
+      },
+      "the metadata record as a file, accepted": {
+        "value": {
+          "dataset": "example",
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "contract_sha256": "a6024b67d5f66746ab576458ce76bcd2999d05f8d56e77c15e13f2a3d4d3c5b1",
+          "files": [
+            {
+              "source_path": "datasets/example/metadata.yaml",
+              "destination": "article/data/example/metadata.yaml",
+              "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+              "size_bytes": 29,
+              "key": "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07"
+            }
+          ]
+        }
+      },
+      "a relative URL": {
+        "error": "RawDataError",
+        "message": "Canonical URL does not match the pinned registry dataset."
+      },
+      "no URL": {
+        "error": "RawDataError",
+        "message": "Expected a nonempty string in the consumer contract."
+      },
+      "a duplicate destination": {
+        "error": "RawDataError",
+        "message": "Duplicate destination inside a consumer contract."
+      },
+      "too large": {
+        "error": "RawDataError",
+        "message": "Consumer contract exceeds the supported size."
+      }
+    },
+    "first": {
+      "value": {
+        "contracts": [
+          {
+            "dataset": "example",
+            "repository": "DiogoRibeiro7/data",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "contract_sha256": "215e7f39350c26853ae2c1ed607f0fc5ff90f02af4a6f7d77fc25ba43c1662d6",
+            "files": [
+              {
+                "source_path": "datasets/example/raw/values.csv",
+                "path": "article/data/example/raw/values.csv",
+                "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+                "size_bytes": 29,
+                "transport": "r2"
+              },
+              {
+                "source_path": "datasets/example/raw/notes.txt",
+                "path": "article/data/example/raw/notes.txt",
+                "sha256": "63e23d2994dd2024bbff2950428eff7d2a39b96cd015cdccc37e0b9d20a034dc",
+                "size_bytes": 15,
+                "transport": "r2"
+              }
+            ]
+          },
+          {
+            "dataset": "multi-word-2",
+            "repository": "DiogoRibeiro7/data",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "contract_sha256": "fbab572fd3f4bbb10084c6f0d87da159a23eb6730b7c885cc38bed1958bd8a8a",
+            "files": [
+              {
+                "source_path": "datasets/multi-word-2/raw/values.csv",
+                "path": "another/data/external/values.csv",
+                "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+                "size_bytes": 29,
+                "transport": "cache"
+              },
+              {
+                "source_path": "datasets/multi-word-2/raw/empty.csv",
+                "path": "another/data/empty.csv",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "size_bytes": 0,
+                "transport": "r2"
+              },
+              {
+                "source_path": "datasets/multi-word-2/raw/big file.bin",
+                "path": "another/data/big.bin",
+                "sha256": "dd7e5c49d123e860c8bb7016bada722b5d0baa37ef8b19d5e270cf2a3000c31d",
+                "size_bytes": 1048832,
+                "transport": "r2"
+              }
+            ]
+          },
+          {
+            "dataset": "example",
+            "repository": "DiogoRibeiro7/data",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "contract_sha256": "255e34f3ba750532913cf316190f8235f1f1d60e124cc5f1ab8d868d976e519e",
+            "files": [
+              {
+                "source_path": "datasets/example/raw/values.csv",
+                "path": "article/data/example/raw/values.csv",
+                "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+                "size_bytes": 29,
+                "transport": "r2"
+              }
+            ]
+          },
+          {
+            "dataset": "example",
+            "repository": "DiogoRibeiro7/data",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "contract_sha256": "af14e4f5fe724f8457af79078fb48131cfacf87218f90e5daac5c36ea3e1124e",
+            "files": [
+              {
+                "source_path": "datasets/example/raw/values.csv",
+                "path": "d/raw/values.csv",
+                "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+                "size_bytes": 29,
+                "transport": "cache"
+              }
+            ]
+          }
+        ],
+        "unique_destinations": 6,
+        "workspace_reused": 0,
+        "r2_downloads": 4,
+        "cache_hits": 2
+      },
+      "requests": [
+        "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+        "sha256/63e23d2994dd2024bbff2950428eff7d2a39b96cd015cdccc37e0b9d20a034dc",
+        "sha256/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sha256/dd7e5c49d123e860c8bb7016bada722b5d0baa37ef8b19d5e270cf2a3000c31d"
+      ],
+      "workspace": [
+        "another/data/big.bin 1048832",
+        "another/data/empty.csv 0",
+        "another/data/external/values.csv 29",
+        "article/data/example/raw/notes.txt 15",
+        "article/data/example/raw/values.csv 29",
+        "d/raw/values.csv 29"
+      ],
+      "cache": [
+        "sha256/63e23d2994dd2024bbff2950428eff7d2a39b96cd015cdccc37e0b9d20a034dc 15",
+        "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07 29",
+        "sha256/dd7e5c49d123e860c8bb7016bada722b5d0baa37ef8b19d5e270cf2a3000c31d 1048832",
+        "sha256/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 0"
+      ]
+    },
+    "replay": {
+      "value": {
+        "contracts": [
+          {
+            "dataset": "example",
+            "repository": "DiogoRibeiro7/data",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "contract_sha256": "215e7f39350c26853ae2c1ed607f0fc5ff90f02af4a6f7d77fc25ba43c1662d6",
+            "files": [
+              {
+                "source_path": "datasets/example/raw/values.csv",
+                "path": "article/data/example/raw/values.csv",
+                "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+                "size_bytes": 29,
+                "transport": "workspace"
+              },
+              {
+                "source_path": "datasets/example/raw/notes.txt",
+                "path": "article/data/example/raw/notes.txt",
+                "sha256": "63e23d2994dd2024bbff2950428eff7d2a39b96cd015cdccc37e0b9d20a034dc",
+                "size_bytes": 15,
+                "transport": "workspace"
+              }
+            ]
+          },
+          {
+            "dataset": "multi-word-2",
+            "repository": "DiogoRibeiro7/data",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "contract_sha256": "fbab572fd3f4bbb10084c6f0d87da159a23eb6730b7c885cc38bed1958bd8a8a",
+            "files": [
+              {
+                "source_path": "datasets/multi-word-2/raw/values.csv",
+                "path": "another/data/external/values.csv",
+                "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+                "size_bytes": 29,
+                "transport": "workspace"
+              },
+              {
+                "source_path": "datasets/multi-word-2/raw/empty.csv",
+                "path": "another/data/empty.csv",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "size_bytes": 0,
+                "transport": "workspace"
+              },
+              {
+                "source_path": "datasets/multi-word-2/raw/big file.bin",
+                "path": "another/data/big.bin",
+                "sha256": "dd7e5c49d123e860c8bb7016bada722b5d0baa37ef8b19d5e270cf2a3000c31d",
+                "size_bytes": 1048832,
+                "transport": "workspace"
+              }
+            ]
+          },
+          {
+            "dataset": "example",
+            "repository": "DiogoRibeiro7/data",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "contract_sha256": "255e34f3ba750532913cf316190f8235f1f1d60e124cc5f1ab8d868d976e519e",
+            "files": [
+              {
+                "source_path": "datasets/example/raw/values.csv",
+                "path": "article/data/example/raw/values.csv",
+                "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+                "size_bytes": 29,
+                "transport": "workspace"
+              }
+            ]
+          },
+          {
+            "dataset": "example",
+            "repository": "DiogoRibeiro7/data",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "contract_sha256": "af14e4f5fe724f8457af79078fb48131cfacf87218f90e5daac5c36ea3e1124e",
+            "files": [
+              {
+                "source_path": "datasets/example/raw/values.csv",
+                "path": "d/raw/values.csv",
+                "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+                "size_bytes": 29,
+                "transport": "workspace"
+              }
+            ]
+          }
+        ],
+        "unique_destinations": 6,
+        "workspace_reused": 6,
+        "r2_downloads": 0,
+        "cache_hits": 0
+      },
+      "requests": [],
+      "workspace": [
+        "another/data/big.bin 1048832",
+        "another/data/empty.csv 0",
+        "another/data/external/values.csv 29",
+        "article/data/example/raw/notes.txt 15",
+        "article/data/example/raw/values.csv 29",
+        "d/raw/values.csv 29"
+      ],
+      "cache": [
+        "sha256/63e23d2994dd2024bbff2950428eff7d2a39b96cd015cdccc37e0b9d20a034dc 15",
+        "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07 29",
+        "sha256/dd7e5c49d123e860c8bb7016bada722b5d0baa37ef8b19d5e270cf2a3000c31d 1048832",
+        "sha256/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 0"
+      ]
+    },
+    "from the cache": {
+      "value": {
+        "contracts": [
+          {
+            "dataset": "example",
+            "repository": "DiogoRibeiro7/data",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "contract_sha256": "215e7f39350c26853ae2c1ed607f0fc5ff90f02af4a6f7d77fc25ba43c1662d6",
+            "files": [
+              {
+                "source_path": "datasets/example/raw/values.csv",
+                "path": "article/data/example/raw/values.csv",
+                "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+                "size_bytes": 29,
+                "transport": "cache"
+              },
+              {
+                "source_path": "datasets/example/raw/notes.txt",
+                "path": "article/data/example/raw/notes.txt",
+                "sha256": "63e23d2994dd2024bbff2950428eff7d2a39b96cd015cdccc37e0b9d20a034dc",
+                "size_bytes": 15,
+                "transport": "cache"
+              }
+            ]
+          },
+          {
+            "dataset": "multi-word-2",
+            "repository": "DiogoRibeiro7/data",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "contract_sha256": "fbab572fd3f4bbb10084c6f0d87da159a23eb6730b7c885cc38bed1958bd8a8a",
+            "files": [
+              {
+                "source_path": "datasets/multi-word-2/raw/values.csv",
+                "path": "another/data/external/values.csv",
+                "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+                "size_bytes": 29,
+                "transport": "cache"
+              },
+              {
+                "source_path": "datasets/multi-word-2/raw/empty.csv",
+                "path": "another/data/empty.csv",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "size_bytes": 0,
+                "transport": "cache"
+              },
+              {
+                "source_path": "datasets/multi-word-2/raw/big file.bin",
+                "path": "another/data/big.bin",
+                "sha256": "dd7e5c49d123e860c8bb7016bada722b5d0baa37ef8b19d5e270cf2a3000c31d",
+                "size_bytes": 1048832,
+                "transport": "cache"
+              }
+            ]
+          },
+          {
+            "dataset": "example",
+            "repository": "DiogoRibeiro7/data",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "contract_sha256": "255e34f3ba750532913cf316190f8235f1f1d60e124cc5f1ab8d868d976e519e",
+            "files": [
+              {
+                "source_path": "datasets/example/raw/values.csv",
+                "path": "article/data/example/raw/values.csv",
+                "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+                "size_bytes": 29,
+                "transport": "cache"
+              }
+            ]
+          },
+          {
+            "dataset": "example",
+            "repository": "DiogoRibeiro7/data",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "contract_sha256": "af14e4f5fe724f8457af79078fb48131cfacf87218f90e5daac5c36ea3e1124e",
+            "files": [
+              {
+                "source_path": "datasets/example/raw/values.csv",
+                "path": "d/raw/values.csv",
+                "sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+                "size_bytes": 29,
+                "transport": "cache"
+              }
+            ]
+          }
+        ],
+        "unique_destinations": 6,
+        "workspace_reused": 0,
+        "r2_downloads": 0,
+        "cache_hits": 6
+      },
+      "requests": [],
+      "workspace": [
+        "another/data/big.bin 1048832",
+        "another/data/empty.csv 0",
+        "another/data/external/values.csv 29",
+        "article/data/example/raw/notes.txt 15",
+        "article/data/example/raw/values.csv 29",
+        "d/raw/values.csv 29"
+      ],
+      "cache": [
+        "sha256/63e23d2994dd2024bbff2950428eff7d2a39b96cd015cdccc37e0b9d20a034dc 15",
+        "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07 29",
+        "sha256/dd7e5c49d123e860c8bb7016bada722b5d0baa37ef8b19d5e270cf2a3000c31d 1048832",
+        "sha256/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 0"
+      ]
+    },
+    "resolution refusals": {
+      "no contracts": {
+        "error": "RawDataError",
+        "message": "Select contracts and an existing research workspace.",
+        "requests": [],
+        "workspace": [],
+        "cache": []
+      },
+      "no workspace": {
+        "error": "RawDataError",
+        "message": "Select contracts and an existing research workspace.",
+        "requests": [],
+        "workspace": [],
+        "cache": []
+      },
+      "conflicting destinations": {
+        "error": "RawDataError",
+        "message": "Conflicting consumer destination paths.",
+        "requests": [],
+        "workspace": [],
+        "cache": []
+      },
+      "conflicting byte counts": {
+        "error": "RawDataError",
+        "message": "Conflicting byte counts for the same object.",
+        "requests": [],
+        "workspace": [],
+        "cache": []
+      },
+      "destinations differing by case": {
+        "error": "RawDataError",
+        "message": "Conflicting consumer destination paths.",
+        "requests": [],
+        "workspace": [],
+        "cache": []
+      },
+      "a file and a directory": {
+        "error": "RawDataError",
+        "message": "Consumer destinations overlap as file and directory.",
+        "requests": [],
+        "workspace": [],
+        "cache": []
+      },
+      "a destination in the cache": {
+        "error": "RawDataError",
+        "message": "Research destinations must not overlap the shared cache.",
+        "requests": [],
+        "workspace": [],
+        "cache": []
+      },
+      "a directory at a destination": {
+        "error": "RawDataError",
+        "message": "Destination is not a regular file.",
+        "requests": [],
+        "workspace": [],
+        "cache": []
+      },
+      "a file as an ancestor": {
+        "error": "RawDataError",
+        "message": "A destination ancestor is not a directory.",
+        "requests": [],
+        "workspace": [
+          "article 1"
+        ],
+        "cache": []
+      },
+      "a corrupt destination": {
+        "error": "RawDataError",
+        "message": "Raw object length does not match the trusted pin.",
+        "requests": [],
+        "workspace": [
+          "article/data/example/raw/values.csv 7"
+        ],
+        "cache": [],
+        "destination": "corrupt"
+      },
+      "a corrupt cache entry": {
+        "error": "RawDataError",
+        "message": "Raw object length does not match the trusted pin.",
+        "requests": [],
+        "workspace": [],
+        "cache": [
+          "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07 7"
+        ],
+        "cache entry": "corrupt"
+      },
+      "a directory in the cache": {
+        "error": "RawDataError",
+        "message": "Invalid cached raw object.",
+        "requests": [],
+        "workspace": [],
+        "cache": []
+      },
+      "offline": {
+        "error": "RawDataError",
+        "message": "Raw object is not in the offline cache.",
+        "requests": [],
+        "workspace": [],
+        "cache": []
+      },
+      "tampered bytes": {
+        "error": "RawDataError",
+        "message": "Raw object length or SHA-256 does not match the trusted pin.",
+        "requests": [
+          "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07"
+        ],
+        "workspace": [],
+        "cache": []
+      },
+      "an announced length": {
+        "error": "RawDataError",
+        "message": "Mirror length does not match the trusted pin.",
+        "requests": [
+          "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07"
+        ],
+        "workspace": [],
+        "cache": []
+      },
+      "a missing object": {
+        "error": "KeyError",
+        "message": "'sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07'",
+        "requests": [
+          "sha256/944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07"
+        ],
+        "workspace": [],
+        "cache": []
+      }
+    }
+  },
+  "article": {
+    "published": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+    "read": {
+      "one.json": {
+        "article_id": "wage-comparison",
+        "sha256": "7b8143f31930b65adb2e7dbf0685511afdc59d3abfb9e11be8b305673582a132",
+        "dependencies": [
+          {
+            "name": "pay",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": [
+              "pay_year",
+              "median_area_weekly_pay_gbp"
+            ]
+          }
+        ]
+      },
+      "three.json": {
+        "article_id": "ons-pay-example-2",
+        "sha256": "d0fece8cb9f7aff0de5b93b002ac6ff803b463563c386e796ac50d10ec6d2258",
+        "dependencies": [
+          {
+            "name": "observations",
+            "dataset_id": "ons-pay.observations",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "5c331d13395a186ada370c403bf1dd4c38c6c081cc565510df36660972123aec",
+            "columns": []
+          },
+          {
+            "name": "yoy",
+            "dataset_id": "ons-pay.local_authority_yoy",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "d28f7d8a249aa2c44ca94bc03d87dd17729794059857f7cd0626ac7223192d6d",
+            "columns": [
+              "area_code",
+              "pay_year",
+              "yoy_nominal_pct"
+            ]
+          },
+          {
+            "name": "pay_all",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          }
+        ]
+      },
+      "generic.json": {
+        "article_id": "generic",
+        "sha256": "b9d6ab5c428952cd5c87e8582711c86378215501f025b69911981e8dd1f638b0",
+        "dependencies": [
+          {
+            "name": "example",
+            "dataset_id": "example.observations",
+            "catalog_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "parquet_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "columns": [
+              "year",
+              "anything"
+            ]
+          }
+        ]
+      },
+      "hundred.json": {
+        "article_id": "a",
+        "sha256": "cdf0c8042ddcd8d8912ed93bf04145f40f92c0766d0df2492ddb49fc72658daa",
+        "dependencies": [
+          {
+            "name": "pay_0",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_1",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_2",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_3",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_4",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_5",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_6",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_7",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_8",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_9",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_10",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_11",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_12",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_13",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_14",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_15",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_16",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_17",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_18",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_19",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_20",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_21",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_22",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_23",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_24",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_25",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_26",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_27",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_28",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_29",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_30",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_31",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_32",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_33",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_34",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_35",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_36",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_37",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_38",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_39",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_40",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_41",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_42",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_43",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_44",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_45",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_46",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_47",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_48",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_49",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_50",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_51",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_52",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_53",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_54",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_55",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_56",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_57",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_58",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_59",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_60",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_61",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_62",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_63",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_64",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_65",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_66",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_67",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_68",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_69",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_70",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_71",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_72",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_73",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_74",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_75",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_76",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_77",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_78",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_79",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_80",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_81",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_82",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_83",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_84",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_85",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_86",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_87",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_88",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_89",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_90",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_91",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_92",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_93",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_94",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_95",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_96",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_97",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_98",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          },
+          {
+            "name": "pay_99",
+            "dataset_id": "ons-pay.geography_year",
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "columns": []
+          }
+        ]
+      }
+    },
+    "resolve": {
+      "one.json": {
+        "article_id": "wage-comparison",
+        "contract_sha256": "7b8143f31930b65adb2e7dbf0685511afdc59d3abfb9e11be8b305673582a132",
+        "datasets": {
+          "pay": {
+            "dataset_id": "ons-pay.geography_year",
+            "model_version": 1,
+            "layer": "gold",
+            "description": "Unweighted distributions of area-level weekly pay by geography type; not national pay",
+            "columns": [
+              {
+                "name": "geography",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "pay_year",
+                "type": "INTEGER",
+                "unit": "calendar_year"
+              },
+              {
+                "name": "areas_total",
+                "type": "BIGINT",
+                "unit": "count"
+              },
+              {
+                "name": "areas_with_pay",
+                "type": "BIGINT",
+                "unit": "count"
+              },
+              {
+                "name": "areas_without_pay",
+                "type": "BIGINT",
+                "unit": "count"
+              },
+              {
+                "name": "min_area_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "median_area_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "max_area_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "source_sha256",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "registry_commit",
+                "type": "VARCHAR",
+                "unit": null
+              }
+            ],
+            "grain": [
+              "geography",
+              "pay_year"
+            ],
+            "year_column": "pay_year",
+            "geography_column": "geography",
+            "first_year": 2022,
+            "last_year": 2025,
+            "geographies": [
+              "Local Authority District",
+              "Region"
+            ],
+            "rows": 5,
+            "size_bytes": 2427,
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "vintage_sha256": "a8dc906fa0f7f53999aa202de52a9dbad546da861c9ad7e6fc43af4ae79ab12f",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "sources": [
+              {
+                "citation": "ONS, Synthetic gross median weekly pay",
+                "dataset_id": "ons-gross-median-weekly-pay",
+                "license_name": "Open Government Licence v3.0",
+                "license_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+                "manifest_sha256": "b25c8303ffef9069582e9618d987de083cf7c8e532e115425fc9c6c643316dbf",
+                "objects": [
+                  {
+                    "path": "datasets/ons-gross-median-weekly-pay/raw/gross-median-weekly-pay.csv",
+                    "sha256": "2cf9f4fb825bc24a57d9ad570552095c2e9dccd1b29bf00009e107a957df90fc"
+                  }
+                ],
+                "registry_commit": "dce77fb3c85cd22f59a928729209dc039aabf164",
+                "source": {
+                  "publisher": "Office for National Statistics",
+                  "retrieved_at": "2026-10-31",
+                  "snapshot": "synthetic",
+                  "url": "https://example.org/ons"
+                }
+              }
+            ],
+            "registry_repository": "DiogoRibeiro7/data",
+            "model_sql_sha256": null,
+            "postgres_relation": "public.ons_pay_geography_year",
+            "state": "archived_parquet",
+            "path": "parquet/v1/9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970.parquet",
+            "selected_columns": [
+              "pay_year",
+              "median_area_weekly_pay_gbp"
+            ]
+          }
+        }
+      },
+      "three.json": {
+        "article_id": "ons-pay-example-2",
+        "contract_sha256": "d0fece8cb9f7aff0de5b93b002ac6ff803b463563c386e796ac50d10ec6d2258",
+        "datasets": {
+          "observations": {
+            "dataset_id": "ons-pay.observations",
+            "model_version": 1,
+            "layer": "silver",
+            "description": "ONS nominal gross median weekly pay, confidence intervals and suppression flags",
+            "columns": [
+              {
+                "name": "area_code",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "area_name",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "geography",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "reference_date",
+                "type": "DATE",
+                "unit": null
+              },
+              {
+                "name": "pay_year",
+                "type": "INTEGER",
+                "unit": "calendar_year"
+              },
+              {
+                "name": "weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "lci_95_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "uci_95_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "status_code",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "notes",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "source_sha256",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "registry_commit",
+                "type": "VARCHAR",
+                "unit": null
+              }
+            ],
+            "grain": [
+              "area_code",
+              "reference_date"
+            ],
+            "year_column": "pay_year",
+            "geography_column": "area_code",
+            "first_year": 2022,
+            "last_year": 2025,
+            "geographies": [
+              "A001",
+              "B001",
+              "R001"
+            ],
+            "rows": 7,
+            "size_bytes": 2658,
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "vintage_sha256": "a8dc906fa0f7f53999aa202de52a9dbad546da861c9ad7e6fc43af4ae79ab12f",
+            "parquet_sha256": "5c331d13395a186ada370c403bf1dd4c38c6c081cc565510df36660972123aec",
+            "sources": [
+              {
+                "citation": "ONS, Synthetic gross median weekly pay",
+                "dataset_id": "ons-gross-median-weekly-pay",
+                "license_name": "Open Government Licence v3.0",
+                "license_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+                "manifest_sha256": "b25c8303ffef9069582e9618d987de083cf7c8e532e115425fc9c6c643316dbf",
+                "objects": [
+                  {
+                    "path": "datasets/ons-gross-median-weekly-pay/raw/gross-median-weekly-pay.csv",
+                    "sha256": "2cf9f4fb825bc24a57d9ad570552095c2e9dccd1b29bf00009e107a957df90fc"
+                  }
+                ],
+                "registry_commit": "dce77fb3c85cd22f59a928729209dc039aabf164",
+                "source": {
+                  "publisher": "Office for National Statistics",
+                  "retrieved_at": "2026-10-31",
+                  "snapshot": "synthetic",
+                  "url": "https://example.org/ons"
+                }
+              }
+            ],
+            "registry_repository": "DiogoRibeiro7/data",
+            "model_sql_sha256": null,
+            "postgres_relation": null,
+            "state": "archived_parquet",
+            "path": "parquet/v1/5c331d13395a186ada370c403bf1dd4c38c6c081cc565510df36660972123aec.parquet",
+            "selected_columns": [
+              "area_code",
+              "area_name",
+              "geography",
+              "reference_date",
+              "pay_year",
+              "weekly_pay_gbp",
+              "lci_95_gbp",
+              "uci_95_gbp",
+              "status_code",
+              "notes",
+              "source_sha256",
+              "registry_commit"
+            ]
+          },
+          "yoy": {
+            "dataset_id": "ons-pay.local_authority_yoy",
+            "model_version": 1,
+            "layer": "gold",
+            "description": "Local authority nominal weekly pay and adjacent-year percentage changes",
+            "columns": [
+              {
+                "name": "area_code",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "area_name",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "reference_date",
+                "type": "DATE",
+                "unit": null
+              },
+              {
+                "name": "pay_year",
+                "type": "INTEGER",
+                "unit": "calendar_year"
+              },
+              {
+                "name": "weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "status_code",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "previous_year",
+                "type": "INTEGER",
+                "unit": "calendar_year"
+              },
+              {
+                "name": "previous_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "yoy_nominal_pct",
+                "type": "DOUBLE",
+                "unit": "percent_change"
+              },
+              {
+                "name": "source_sha256",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "registry_commit",
+                "type": "VARCHAR",
+                "unit": null
+              }
+            ],
+            "grain": [
+              "area_code",
+              "pay_year"
+            ],
+            "year_column": "pay_year",
+            "geography_column": "area_code",
+            "first_year": 2022,
+            "last_year": 2025,
+            "geographies": [
+              "A001",
+              "B001"
+            ],
+            "rows": 6,
+            "size_bytes": 2601,
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "vintage_sha256": "a8dc906fa0f7f53999aa202de52a9dbad546da861c9ad7e6fc43af4ae79ab12f",
+            "parquet_sha256": "d28f7d8a249aa2c44ca94bc03d87dd17729794059857f7cd0626ac7223192d6d",
+            "sources": [
+              {
+                "citation": "ONS, Synthetic gross median weekly pay",
+                "dataset_id": "ons-gross-median-weekly-pay",
+                "license_name": "Open Government Licence v3.0",
+                "license_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+                "manifest_sha256": "b25c8303ffef9069582e9618d987de083cf7c8e532e115425fc9c6c643316dbf",
+                "objects": [
+                  {
+                    "path": "datasets/ons-gross-median-weekly-pay/raw/gross-median-weekly-pay.csv",
+                    "sha256": "2cf9f4fb825bc24a57d9ad570552095c2e9dccd1b29bf00009e107a957df90fc"
+                  }
+                ],
+                "registry_commit": "dce77fb3c85cd22f59a928729209dc039aabf164",
+                "source": {
+                  "publisher": "Office for National Statistics",
+                  "retrieved_at": "2026-10-31",
+                  "snapshot": "synthetic",
+                  "url": "https://example.org/ons"
+                }
+              }
+            ],
+            "registry_repository": "DiogoRibeiro7/data",
+            "model_sql_sha256": null,
+            "postgres_relation": "public.ons_pay_local_authority_yoy",
+            "state": "archived_parquet",
+            "path": "parquet/v1/d28f7d8a249aa2c44ca94bc03d87dd17729794059857f7cd0626ac7223192d6d.parquet",
+            "selected_columns": [
+              "area_code",
+              "pay_year",
+              "yoy_nominal_pct"
+            ]
+          },
+          "pay_all": {
+            "dataset_id": "ons-pay.geography_year",
+            "model_version": 1,
+            "layer": "gold",
+            "description": "Unweighted distributions of area-level weekly pay by geography type; not national pay",
+            "columns": [
+              {
+                "name": "geography",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "pay_year",
+                "type": "INTEGER",
+                "unit": "calendar_year"
+              },
+              {
+                "name": "areas_total",
+                "type": "BIGINT",
+                "unit": "count"
+              },
+              {
+                "name": "areas_with_pay",
+                "type": "BIGINT",
+                "unit": "count"
+              },
+              {
+                "name": "areas_without_pay",
+                "type": "BIGINT",
+                "unit": "count"
+              },
+              {
+                "name": "min_area_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "median_area_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "max_area_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "source_sha256",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "registry_commit",
+                "type": "VARCHAR",
+                "unit": null
+              }
+            ],
+            "grain": [
+              "geography",
+              "pay_year"
+            ],
+            "year_column": "pay_year",
+            "geography_column": "geography",
+            "first_year": 2022,
+            "last_year": 2025,
+            "geographies": [
+              "Local Authority District",
+              "Region"
+            ],
+            "rows": 5,
+            "size_bytes": 2427,
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "vintage_sha256": "a8dc906fa0f7f53999aa202de52a9dbad546da861c9ad7e6fc43af4ae79ab12f",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "sources": [
+              {
+                "citation": "ONS, Synthetic gross median weekly pay",
+                "dataset_id": "ons-gross-median-weekly-pay",
+                "license_name": "Open Government Licence v3.0",
+                "license_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+                "manifest_sha256": "b25c8303ffef9069582e9618d987de083cf7c8e532e115425fc9c6c643316dbf",
+                "objects": [
+                  {
+                    "path": "datasets/ons-gross-median-weekly-pay/raw/gross-median-weekly-pay.csv",
+                    "sha256": "2cf9f4fb825bc24a57d9ad570552095c2e9dccd1b29bf00009e107a957df90fc"
+                  }
+                ],
+                "registry_commit": "dce77fb3c85cd22f59a928729209dc039aabf164",
+                "source": {
+                  "publisher": "Office for National Statistics",
+                  "retrieved_at": "2026-10-31",
+                  "snapshot": "synthetic",
+                  "url": "https://example.org/ons"
+                }
+              }
+            ],
+            "registry_repository": "DiogoRibeiro7/data",
+            "model_sql_sha256": null,
+            "postgres_relation": "public.ons_pay_geography_year",
+            "state": "archived_parquet",
+            "path": "parquet/v1/9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970.parquet",
+            "selected_columns": [
+              "geography",
+              "pay_year",
+              "areas_total",
+              "areas_with_pay",
+              "areas_without_pay",
+              "min_area_weekly_pay_gbp",
+              "median_area_weekly_pay_gbp",
+              "max_area_weekly_pay_gbp",
+              "source_sha256",
+              "registry_commit"
+            ]
+          }
+        }
+      }
+    },
+    "resolve offline": {
+      "one.json": {
+        "article_id": "wage-comparison",
+        "contract_sha256": "7b8143f31930b65adb2e7dbf0685511afdc59d3abfb9e11be8b305673582a132",
+        "datasets": {
+          "pay": {
+            "dataset_id": "ons-pay.geography_year",
+            "model_version": 1,
+            "layer": "gold",
+            "description": "Unweighted distributions of area-level weekly pay by geography type; not national pay",
+            "columns": [
+              {
+                "name": "geography",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "pay_year",
+                "type": "INTEGER",
+                "unit": "calendar_year"
+              },
+              {
+                "name": "areas_total",
+                "type": "BIGINT",
+                "unit": "count"
+              },
+              {
+                "name": "areas_with_pay",
+                "type": "BIGINT",
+                "unit": "count"
+              },
+              {
+                "name": "areas_without_pay",
+                "type": "BIGINT",
+                "unit": "count"
+              },
+              {
+                "name": "min_area_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "median_area_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "max_area_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "source_sha256",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "registry_commit",
+                "type": "VARCHAR",
+                "unit": null
+              }
+            ],
+            "grain": [
+              "geography",
+              "pay_year"
+            ],
+            "year_column": "pay_year",
+            "geography_column": "geography",
+            "first_year": 2022,
+            "last_year": 2025,
+            "geographies": [
+              "Local Authority District",
+              "Region"
+            ],
+            "rows": 5,
+            "size_bytes": 2427,
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "vintage_sha256": "a8dc906fa0f7f53999aa202de52a9dbad546da861c9ad7e6fc43af4ae79ab12f",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "sources": [
+              {
+                "citation": "ONS, Synthetic gross median weekly pay",
+                "dataset_id": "ons-gross-median-weekly-pay",
+                "license_name": "Open Government Licence v3.0",
+                "license_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+                "manifest_sha256": "b25c8303ffef9069582e9618d987de083cf7c8e532e115425fc9c6c643316dbf",
+                "objects": [
+                  {
+                    "path": "datasets/ons-gross-median-weekly-pay/raw/gross-median-weekly-pay.csv",
+                    "sha256": "2cf9f4fb825bc24a57d9ad570552095c2e9dccd1b29bf00009e107a957df90fc"
+                  }
+                ],
+                "registry_commit": "dce77fb3c85cd22f59a928729209dc039aabf164",
+                "source": {
+                  "publisher": "Office for National Statistics",
+                  "retrieved_at": "2026-10-31",
+                  "snapshot": "synthetic",
+                  "url": "https://example.org/ons"
+                }
+              }
+            ],
+            "registry_repository": "DiogoRibeiro7/data",
+            "model_sql_sha256": null,
+            "postgres_relation": "public.ons_pay_geography_year",
+            "state": "archived_parquet",
+            "path": "parquet/v1/9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970.parquet",
+            "selected_columns": [
+              "pay_year",
+              "median_area_weekly_pay_gbp"
+            ]
+          }
+        }
+      },
+      "three.json": {
+        "article_id": "ons-pay-example-2",
+        "contract_sha256": "d0fece8cb9f7aff0de5b93b002ac6ff803b463563c386e796ac50d10ec6d2258",
+        "datasets": {
+          "observations": {
+            "dataset_id": "ons-pay.observations",
+            "model_version": 1,
+            "layer": "silver",
+            "description": "ONS nominal gross median weekly pay, confidence intervals and suppression flags",
+            "columns": [
+              {
+                "name": "area_code",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "area_name",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "geography",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "reference_date",
+                "type": "DATE",
+                "unit": null
+              },
+              {
+                "name": "pay_year",
+                "type": "INTEGER",
+                "unit": "calendar_year"
+              },
+              {
+                "name": "weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "lci_95_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "uci_95_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "status_code",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "notes",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "source_sha256",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "registry_commit",
+                "type": "VARCHAR",
+                "unit": null
+              }
+            ],
+            "grain": [
+              "area_code",
+              "reference_date"
+            ],
+            "year_column": "pay_year",
+            "geography_column": "area_code",
+            "first_year": 2022,
+            "last_year": 2025,
+            "geographies": [
+              "A001",
+              "B001",
+              "R001"
+            ],
+            "rows": 7,
+            "size_bytes": 2658,
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "vintage_sha256": "a8dc906fa0f7f53999aa202de52a9dbad546da861c9ad7e6fc43af4ae79ab12f",
+            "parquet_sha256": "5c331d13395a186ada370c403bf1dd4c38c6c081cc565510df36660972123aec",
+            "sources": [
+              {
+                "citation": "ONS, Synthetic gross median weekly pay",
+                "dataset_id": "ons-gross-median-weekly-pay",
+                "license_name": "Open Government Licence v3.0",
+                "license_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+                "manifest_sha256": "b25c8303ffef9069582e9618d987de083cf7c8e532e115425fc9c6c643316dbf",
+                "objects": [
+                  {
+                    "path": "datasets/ons-gross-median-weekly-pay/raw/gross-median-weekly-pay.csv",
+                    "sha256": "2cf9f4fb825bc24a57d9ad570552095c2e9dccd1b29bf00009e107a957df90fc"
+                  }
+                ],
+                "registry_commit": "dce77fb3c85cd22f59a928729209dc039aabf164",
+                "source": {
+                  "publisher": "Office for National Statistics",
+                  "retrieved_at": "2026-10-31",
+                  "snapshot": "synthetic",
+                  "url": "https://example.org/ons"
+                }
+              }
+            ],
+            "registry_repository": "DiogoRibeiro7/data",
+            "model_sql_sha256": null,
+            "postgres_relation": null,
+            "state": "archived_parquet",
+            "path": "parquet/v1/5c331d13395a186ada370c403bf1dd4c38c6c081cc565510df36660972123aec.parquet",
+            "selected_columns": [
+              "area_code",
+              "area_name",
+              "geography",
+              "reference_date",
+              "pay_year",
+              "weekly_pay_gbp",
+              "lci_95_gbp",
+              "uci_95_gbp",
+              "status_code",
+              "notes",
+              "source_sha256",
+              "registry_commit"
+            ]
+          },
+          "yoy": {
+            "dataset_id": "ons-pay.local_authority_yoy",
+            "model_version": 1,
+            "layer": "gold",
+            "description": "Local authority nominal weekly pay and adjacent-year percentage changes",
+            "columns": [
+              {
+                "name": "area_code",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "area_name",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "reference_date",
+                "type": "DATE",
+                "unit": null
+              },
+              {
+                "name": "pay_year",
+                "type": "INTEGER",
+                "unit": "calendar_year"
+              },
+              {
+                "name": "weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "status_code",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "previous_year",
+                "type": "INTEGER",
+                "unit": "calendar_year"
+              },
+              {
+                "name": "previous_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "yoy_nominal_pct",
+                "type": "DOUBLE",
+                "unit": "percent_change"
+              },
+              {
+                "name": "source_sha256",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "registry_commit",
+                "type": "VARCHAR",
+                "unit": null
+              }
+            ],
+            "grain": [
+              "area_code",
+              "pay_year"
+            ],
+            "year_column": "pay_year",
+            "geography_column": "area_code",
+            "first_year": 2022,
+            "last_year": 2025,
+            "geographies": [
+              "A001",
+              "B001"
+            ],
+            "rows": 6,
+            "size_bytes": 2601,
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "vintage_sha256": "a8dc906fa0f7f53999aa202de52a9dbad546da861c9ad7e6fc43af4ae79ab12f",
+            "parquet_sha256": "d28f7d8a249aa2c44ca94bc03d87dd17729794059857f7cd0626ac7223192d6d",
+            "sources": [
+              {
+                "citation": "ONS, Synthetic gross median weekly pay",
+                "dataset_id": "ons-gross-median-weekly-pay",
+                "license_name": "Open Government Licence v3.0",
+                "license_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+                "manifest_sha256": "b25c8303ffef9069582e9618d987de083cf7c8e532e115425fc9c6c643316dbf",
+                "objects": [
+                  {
+                    "path": "datasets/ons-gross-median-weekly-pay/raw/gross-median-weekly-pay.csv",
+                    "sha256": "2cf9f4fb825bc24a57d9ad570552095c2e9dccd1b29bf00009e107a957df90fc"
+                  }
+                ],
+                "registry_commit": "dce77fb3c85cd22f59a928729209dc039aabf164",
+                "source": {
+                  "publisher": "Office for National Statistics",
+                  "retrieved_at": "2026-10-31",
+                  "snapshot": "synthetic",
+                  "url": "https://example.org/ons"
+                }
+              }
+            ],
+            "registry_repository": "DiogoRibeiro7/data",
+            "model_sql_sha256": null,
+            "postgres_relation": "public.ons_pay_local_authority_yoy",
+            "state": "archived_parquet",
+            "path": "parquet/v1/d28f7d8a249aa2c44ca94bc03d87dd17729794059857f7cd0626ac7223192d6d.parquet",
+            "selected_columns": [
+              "area_code",
+              "pay_year",
+              "yoy_nominal_pct"
+            ]
+          },
+          "pay_all": {
+            "dataset_id": "ons-pay.geography_year",
+            "model_version": 1,
+            "layer": "gold",
+            "description": "Unweighted distributions of area-level weekly pay by geography type; not national pay",
+            "columns": [
+              {
+                "name": "geography",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "pay_year",
+                "type": "INTEGER",
+                "unit": "calendar_year"
+              },
+              {
+                "name": "areas_total",
+                "type": "BIGINT",
+                "unit": "count"
+              },
+              {
+                "name": "areas_with_pay",
+                "type": "BIGINT",
+                "unit": "count"
+              },
+              {
+                "name": "areas_without_pay",
+                "type": "BIGINT",
+                "unit": "count"
+              },
+              {
+                "name": "min_area_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "median_area_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "max_area_weekly_pay_gbp",
+                "type": "DOUBLE",
+                "unit": "nominal_gbp_per_week"
+              },
+              {
+                "name": "source_sha256",
+                "type": "VARCHAR",
+                "unit": null
+              },
+              {
+                "name": "registry_commit",
+                "type": "VARCHAR",
+                "unit": null
+              }
+            ],
+            "grain": [
+              "geography",
+              "pay_year"
+            ],
+            "year_column": "pay_year",
+            "geography_column": "geography",
+            "first_year": 2022,
+            "last_year": 2025,
+            "geographies": [
+              "Local Authority District",
+              "Region"
+            ],
+            "rows": 5,
+            "size_bytes": 2427,
+            "catalog_sha256": "bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7",
+            "vintage_sha256": "a8dc906fa0f7f53999aa202de52a9dbad546da861c9ad7e6fc43af4ae79ab12f",
+            "parquet_sha256": "9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970",
+            "sources": [
+              {
+                "citation": "ONS, Synthetic gross median weekly pay",
+                "dataset_id": "ons-gross-median-weekly-pay",
+                "license_name": "Open Government Licence v3.0",
+                "license_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+                "manifest_sha256": "b25c8303ffef9069582e9618d987de083cf7c8e532e115425fc9c6c643316dbf",
+                "objects": [
+                  {
+                    "path": "datasets/ons-gross-median-weekly-pay/raw/gross-median-weekly-pay.csv",
+                    "sha256": "2cf9f4fb825bc24a57d9ad570552095c2e9dccd1b29bf00009e107a957df90fc"
+                  }
+                ],
+                "registry_commit": "dce77fb3c85cd22f59a928729209dc039aabf164",
+                "source": {
+                  "publisher": "Office for National Statistics",
+                  "retrieved_at": "2026-10-31",
+                  "snapshot": "synthetic",
+                  "url": "https://example.org/ons"
+                }
+              }
+            ],
+            "registry_repository": "DiogoRibeiro7/data",
+            "model_sql_sha256": null,
+            "postgres_relation": "public.ons_pay_geography_year",
+            "state": "archived_parquet",
+            "path": "parquet/v1/9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970.parquet",
+            "selected_columns": [
+              "geography",
+              "pay_year",
+              "areas_total",
+              "areas_with_pay",
+              "areas_without_pay",
+              "min_area_weekly_pay_gbp",
+              "median_area_weekly_pay_gbp",
+              "max_area_weekly_pay_gbp",
+              "source_sha256",
+              "registry_commit"
+            ]
+          }
+        }
+      }
+    },
+    "cache": [
+      "catalog/v1/bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7.json 3645",
+      "parquet/v1/5c331d13395a186ada370c403bf1dd4c38c6c081cc565510df36660972123aec.parquet 2658",
+      "parquet/v1/9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970.parquet 2427",
+      "parquet/v1/d28f7d8a249aa2c44ca94bc03d87dd17729794059857f7cd0626ac7223192d6d.parquet 2601"
+    ],
+    "read refusals": {
+      "not JSON": {
+        "error": "JSONDecodeError",
+        "message": "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+      },
+      "a list": {
+        "error": "ResearchDataError",
+        "message": "Invalid article data contract."
+      },
+      "no datasets key": {
+        "error": "ResearchDataError",
+        "message": "Invalid article data contract."
+      },
+      "another key": {
+        "error": "ResearchDataError",
+        "message": "Invalid article data contract."
+      },
+      "schema version true": {
+        "error": "ResearchDataError",
+        "message": "Invalid article data contract."
+      },
+      "schema version 2": {
+        "error": "ResearchDataError",
+        "message": "Invalid article data contract."
+      },
+      "schema version as text": {
+        "error": "ResearchDataError",
+        "message": "Invalid article data contract."
+      },
+      "an uppercase article ID": {
+        "error": "ResearchDataError",
+        "message": "Invalid article data contract."
+      },
+      "a trailing hyphen": {
+        "error": "ResearchDataError",
+        "message": "Invalid article data contract."
+      },
+      "a numeric article ID": {
+        "error": "ResearchDataError",
+        "message": "Invalid article data contract."
+      },
+      "no dependency": {
+        "error": "ResearchDataError",
+        "message": "An article contract must pin one to 100 datasets."
+      },
+      "101 dependencies": {
+        "error": "ResearchDataError",
+        "message": "An article contract must pin one to 100 datasets."
+      },
+      "datasets as an object": {
+        "error": "ResearchDataError",
+        "message": "An article contract must pin one to 100 datasets."
+      },
+      "a dependency as a string": {
+        "error": "ResearchDataError",
+        "message": "Invalid or duplicated article dependency alias."
+      },
+      "no Parquet pin": {
+        "error": "ResearchDataError",
+        "message": "Invalid or duplicated article dependency alias."
+      },
+      "another dependency key": {
+        "error": "ResearchDataError",
+        "message": "Invalid or duplicated article dependency alias."
+      },
+      "an uppercase alias": {
+        "error": "ResearchDataError",
+        "message": "Invalid or duplicated article dependency alias."
+      },
+      "an alias starting with a digit": {
+        "error": "ResearchDataError",
+        "message": "Invalid or duplicated article dependency alias."
+      },
+      "a 65-character alias": {
+        "error": "ResearchDataError",
+        "message": "Invalid or duplicated article dependency alias."
+      },
+      "a duplicate alias": {
+        "error": "ResearchDataError",
+        "message": "Invalid or duplicated article dependency alias."
+      },
+      "a numeric dataset ID": {
+        "error": "ResearchDataError",
+        "message": "Invalid or duplicated article dependency alias."
+      },
+      "columns as text": {
+        "error": "ResearchDataError",
+        "message": "Invalid selected columns."
+      },
+      "a numeric column": {
+        "error": "ResearchDataError",
+        "message": "Invalid selected columns."
+      },
+      "a catalogue named latest": {
+        "error": "ResearchDataError",
+        "message": "Expected a complete SHA-256."
+      },
+      "a short Parquet pin": {
+        "error": "ResearchDataError",
+        "message": "Expected a complete SHA-256."
+      },
+      "an uppercase catalogue pin": {
+        "error": "ResearchDataError",
+        "message": "Expected a complete SHA-256."
+      },
+      "a numeric Parquet pin": {
+        "error": "ResearchDataError",
+        "message": "Expected a complete SHA-256."
+      },
+      "an invalid dataset ID": {
+        "error": "ResearchDataError",
+        "message": "Invalid analytical dataset ID."
+      },
+      "a duplicate column": {
+        "error": "ResearchDataError",
+        "message": "Invalid column selection."
+      },
+      "an invalid column name": {
+        "error": "ResearchDataError",
+        "message": "Invalid column selection."
+      },
+      "a column outside the model": {
+        "error": "ResearchDataError",
+        "message": "Invalid column selection."
+      },
+      "an unknown static dataset": {
+        "error": "ResearchDataError",
+        "message": "Unknown static analytical dataset."
+      },
+      "too large": {
+        "error": "ResearchDataError",
+        "message": "File exceeds the configured byte budget."
+      },
+      "a directory": {
+        "error": "ResearchDataError",
+        "message": "Expected a regular local artifact."
+      },
+      "a missing file": {
+        "error": "ResearchDataError",
+        "message": "Expected a regular local artifact."
+      }
+    },
+    "resolution refusals": {
+      "another table's Parquet pin": {
+        "error": "ResearchDataError",
+        "message": "Article pin differs from the exact catalogue.",
+        "cache": [
+          "catalog/v1/bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7.json 3645"
+        ]
+      },
+      "an unknown catalogue": {
+        "error": "ResearchDataError",
+        "message": "Expected a regular local artifact.",
+        "cache": []
+      },
+      "no catalogue offline": {
+        "error": "ResearchDataError",
+        "message": "Pinned catalogue is not in the offline cache.",
+        "cache": []
+      },
+      "no table offline": {
+        "error": "ResearchDataError",
+        "message": "Pinned table is not in the offline cache.",
+        "cache": [
+          "catalog/v1/bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7.json 3645"
+        ]
+      },
+      "a corrupt cached table after a verified one": {
+        "error": "ResearchDataError",
+        "message": "Parquet checksum or size differs from the selected version.",
+        "cache": [
+          "catalog/v1/bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7.json 3645",
+          "parquet/v1/9dbf53b725f9221805ccb237ae9fa67129f3d9dfe0a42234f1ed894053449970.parquet 2427",
+          "parquet/v1/d28f7d8a249aa2c44ca94bc03d87dd17729794059857f7cd0626ac7223192d6d.parquet 7"
+        ],
+        "corrupt": "corrupt"
+      },
+      "a tampered archive": {
+        "error": "ResearchDataError",
+        "message": "Parquet checksum or size differs from the selected version.",
+        "cache": [
+          "catalog/v1/bd9f502d07468b8d4435083422753edaceb43c6b681dc7c459c55ef2b466b5e7.json 3645"
+        ]
+      }
+    }
+  }
+}

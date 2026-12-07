@@ -250,7 +250,72 @@ jobs:
           else:
               raise AssertionError("a symbolic ref was accepted")
 
-          # A3 contracts: no extra.
+          # A3 contracts: no extra. The pinned lakehouse is installed, the schema ships as
+          # package data, and an article contract and a raw-file contract are read offline.
+          def check_contracts():
+              import hashlib
+              import json
+              import tempfile
+              from pathlib import Path
+
+              from data_platform_access import contracts
+              from data_platform_access.contracts.article import read_contract
+              from data_platform_access.contracts.raw import read_raw_contract
+
+              assert "data-platform-lakehouse" in installed
+              schema = json.loads(
+                  importlib.resources.files(contracts)
+                  .joinpath("schemas/article-data-v1.schema.json")
+                  .read_text(encoding="utf-8")
+              )
+              assert schema["title"] == "Research article data contract v1", schema
+              article = {
+                  "schema_version": 1,
+                  "article_id": "example",
+                  "datasets": [
+                      {
+                          "name": "gdp",
+                          "dataset_id": "gdp-resilience.country_economy_year",
+                          "catalog_sha256": "0" * 64,
+                          "parquet_sha256": "0" * 64,
+                          "columns": ["country_iso3", "year"],
+                      }
+                  ],
+              }
+              commit = "0" * 40
+              payload = b"year,value\n2024,1.5\n"
+              raw_contract = {
+                  "schema_version": 1,
+                  "dataset": "example",
+                  "layer": "canonical",
+                  "repository": "DiogoRibeiro7/data",
+                  "commit": commit,
+                  "record": "datasets/example/metadata.yaml",
+                  "target": "data",
+                  "files": [
+                      {
+                          "path": "values.csv",
+                          "url": "https://raw.githubusercontent.com/DiogoRibeiro7/data/"
+                          + commit + "/datasets/example/raw/values.csv",
+                          "sha256": hashlib.sha256(payload).hexdigest(),
+                          "bytes": len(payload),
+                      }
+                  ],
+              }
+              with tempfile.TemporaryDirectory() as directory:
+                  path = Path(directory) / "article-data.json"
+                  path.write_text(json.dumps(article), encoding="utf-8")
+                  pinned = read_contract(path)
+                  assert pinned.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+                  assert pinned.dependencies[0].pin.columns == ("country_iso3", "year")
+                  path = Path(directory) / "source.json"
+                  path.write_text(json.dumps(raw_contract), encoding="utf-8")
+                  (selected,) = read_raw_contract(path).files
+                  assert selected.source_path.as_posix() == "datasets/example/raw/values.csv"
+                  assert selected.destination.as_posix() == "data/values.csv"
+
+
+          check_contracts()
 
           # A4 client: the pandas and polars extras.
 

@@ -2,7 +2,7 @@
 
 ``data_platform_access`` sits above ``data_platform_core``, ``data_platform_connectors`` and
 ``data_platform_lakehouse``: it imports the Python standard library, core, connectors, the
-lakehouse (once it is a dependency), DataExcept and pyarrow; the output libraries (pandas,
+lakehouse, DataExcept and pyarrow; the output libraries (pandas,
 polars) only in the modules that need them, as optional extras; and network clients only in
 :mod:`~data_platform_access.transports`. It never imports the pipelines package or any
 provider's client. Package ``__init__`` modules import nothing.

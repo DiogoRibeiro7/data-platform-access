@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.metadata
+import json
 import pkgutil
 import subprocess
 import sys
@@ -87,6 +88,33 @@ def test_the_core_pin_agrees_with_connectors() -> None:
     ours = _requirement("data-platform-core")
     theirs = _requirement("data-platform-core", "data-platform-connectors")
     assert ours.split(" @ ", 1)[1] == theirs.split(" @ ", 1)[1]
+
+
+LAKEHOUSE = "data-platform-lakehouse"
+LAKEHOUSE_COMMIT = "b2eb75aea6f9e608ccf47caceb38fbce2d0ae54c"
+"""A3: the full SHA of a commit on the lakehouse's main branch, the pin until its first tag."""
+
+
+def test_the_distribution_requires_the_lakehouse_at_a_full_commit_sha_without_extras() -> None:
+    assert _requirement(LAKEHOUSE) == (
+        f"{LAKEHOUSE} @ git+https://github.com/DiogoRibeiro7/{LAKEHOUSE}.git@{LAKEHOUSE_COMMIT}"
+    )
+
+
+def test_the_lock_and_the_environment_hold_the_pinned_lakehouse_commit() -> None:
+    lock = tomllib.loads((REPOSITORY / "poetry.lock").read_text(encoding="utf-8"))
+    (package,) = [package for package in lock["package"] if package["name"] == LAKEHOUSE]
+    assert package["source"]["reference"] == LAKEHOUSE_COMMIT
+    assert package["source"]["resolved_reference"] == LAKEHOUSE_COMMIT
+    installed = importlib.metadata.distribution(LAKEHOUSE).read_text("direct_url.json")
+    assert installed is not None
+    assert json.loads(installed)["vcs_info"]["commit_id"] == LAKEHOUSE_COMMIT
+
+
+@pytest.mark.parametrize("name", ["data-platform-core", "data-platform-connectors"])
+def test_the_core_and_connectors_pins_agree_with_the_lakehouse(name: str) -> None:
+    """The lakehouse requires the same core and connectors tags (and extras) as access."""
+    assert _requirement(name) == _requirement(name, LAKEHOUSE)
 
 
 def test_the_distribution_offers_the_pandas_and_polars_extras() -> None:

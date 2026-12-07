@@ -11,10 +11,13 @@ packages = [{ include = "data_platform_access", from = "src" }]
 python = ">=3.11,<3.15"
 # Both by Git tag (ADR 0002). Connectors v0.1.0 requires the same core tag, and must: two tags of
 # one package cannot be installed together (tests/test_package.py checks that the pins agree).
-# data-platform-lakehouse arrives with the first pull request that uses it, pinned by commit SHA
-# until its first tag.
 data-platform-core = { git = "https://github.com/DiogoRibeiro7/data-platform-core.git", tag = "v0.2.0" }
 data-platform-connectors = { git = "https://github.com/DiogoRibeiro7/data-platform-connectors.git", tag = "v0.1.0", extras = ["s3"] }
+# Pinned by the full SHA of a commit on the lakehouse's main branch until the lakehouse is tagged;
+# the release pull request switches it to the tag. That commit requires the same core and
+# connectors tags as above (tests/test_package.py checks it), and none of its extras: access
+# uses its raw mirror and archive catalogue, which need no driver.
+data-platform-lakehouse = { git = "https://github.com/DiogoRibeiro7/data-platform-lakehouse.git", rev = "b2eb75aea6f9e608ccf47caceb38fbce2d0ae54c" }
 # Required, with the constraint connectors uses: its errors are part of the public API.
 DataExcept = "1.2.0"
 # Required: Arrow is the SDK's tabular representation. The constraint is connectors' (what
@@ -33,6 +36,10 @@ polars = ["polars"]
 pytest = ">=8.0"
 ruff = ">=0.4"
 mypy = ">=1.10"
+# Tests only: validates the shipped article-data-v1 schema and the example against it. The
+# contracts check their documents in code, as the lab's do, and never import it.
+jsonschema = ">=4.18"
+types-jsonschema = ">=4.18"
 
 [build-system]
 requires = ["poetry-core"]

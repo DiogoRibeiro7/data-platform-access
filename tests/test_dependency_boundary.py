@@ -33,9 +33,8 @@ ALLOWED = frozenset(
         PACKAGE,
         "data_platform_core",
         "data_platform_connectors",
-        # Below access in the import direction; the dependency arrives with the first pull
-        # request that uses it (pinned by commit SHA until the lakehouse is tagged), and until
-        # then the import fails because the package is not installed.
+        # Below access in the import direction. A dependency since A3 (contracts), pinned by
+        # commit SHA until the lakehouse is tagged.
         "data_platform_lakehouse",
         "dataexcept",
         "pyarrow",
