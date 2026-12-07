@@ -22,9 +22,10 @@ entry fails the read instead of being fetched again.
 Parts of the code are being extracted from
 [`data-platform-lab`](https://github.com/DiogoRibeiro7/data-platform-lab) without its Git history,
 one pull request per area ([below](#modules)); [PROVENANCE.md](PROVENANCE.md) lists the source
-commit, the original path of every file and what changed. This is the scaffold: packaging, CI
-and the dependency rules, with no module yet. Its design and the migration it belongs to are
-described in the
+commit, the original path of every file and what changed. The cache, the policies, results
+and errors (A1), the registry transport (A2), the contracts (A3) and the raw-file facade (A5)
+are here; the subsections still marked "Planned" have not arrived. Its design and the migration
+it belongs to are described in the
 [data-platform-lab architecture records](https://github.com/DiogoRibeiro7/data-platform-lab/tree/main/docs/architecture),
 the retrieval policies and the cache in
 [ADR 0006](https://github.com/DiogoRibeiro7/data-platform-lab/blob/main/docs/architecture/adr/0006-retrieval-policies-and-cache.md).
@@ -69,8 +70,8 @@ dependencies. Each module's extra is listed with its module.
 ## Modules
 
 Each area arrives in its own pull request, and each pull request fills in its own subsection
-here. Nothing has arrived yet; the module names are the plan's and the pull request may refine
-them.
+here. A subsection marked "Planned" has not arrived yet; its module names are the plan's, and
+its pull request may refine them.
 
 ### A1: cache, policy, result and errors
 
@@ -227,7 +228,74 @@ Planned.
 
 ### A5: raw facade
 
-Planned: raw files by SHA-256 and the materialisation of pinned raw contracts into a workspace.
+Raw registry files by SHA-256, and the materialisation of pinned raw contracts into a research
+workspace, through the verified cache and one transport the caller selects. It works on its
+own, without a client.
+
+| Module | Contents | Extra |
+|---|---|---|
+| `data_platform_access.raw` | `RawFiles(cache, *, transport=None, policy=Policy.CANONICAL)`, with `resolve(sha256, size_bytes, *, policy=None) -> Retrieved[Path]` and `materialise(contracts, workspace, *, policy=None) -> Retrieved[dict[str, object]]`; `RawTransportFactory`, made by `RawTransportFactory.registry(...)` (the public registry) or `RawTransportFactory.mirror(...)` (the private raw mirror) | none |
+
+```python
+from pathlib import Path
+
+from data_platform_access.cache import Cache
+from data_platform_access.raw import RawFiles, RawTransportFactory
+from data_platform_access.transports.registry import registry_downloads
+
+files = RawFiles(Cache.from_env(), transport=RawTransportFactory.registry())
+result = files.materialise([Path("data_sources/example.json")], Path("."))
+print(registry_downloads(result.value), [record.transport for record in result.records])
+```
+
+**The transport is explicit.** There is no default: without one, a cache miss is `NotInCache`.
+`RawTransportFactory.registry()` reads each file from the one URL its contract pins, through the
+A2 transport; it serves files by URL, so `resolve`, which has a SHA-256 alone, refuses a miss
+rather than guess a location. `RawTransportFactory.mirror()` opens the private mirror through
+the lakehouse's `raw.cli.open_registry_mirror` with the `raw-mirror-read` role and its
+read-only `DPL_MIRROR_*` key pair; the legacy `AWS_*` pair is refused. The transport is built
+only on a cache miss under `canonical`, at most once per call, and never under `offline`.
+
+**`materialise`** reads every contract with `contracts.raw.read_raw_contract` and runs
+`contracts.raw.resolve_raw_contracts` over an adapter with the shape of the lakehouse's
+`RawResolver`, backed by the cache, so the report is the lab's: each file's transport
+(`workspace`, `cache`, `r2` for the mirror, as the lab's report names it, or `registry`) and the
+counts `unique_destinations`, `workspace_reused`, `r2_downloads` and `cache_hits`.
+`registry_downloads(report)` is the number of files read from the registry. The metadata has one
+`RetrievalMetadata` record per destination: transport `cache` (provider `local`, or `workspace`
+for a file already there and verified), `registry` or `mirror`; `from_cache` set; `verified`
+true.
+
+**What it guarantees**, each tested in [`tests/test_raw.py`](tests/test_raw.py):
+
+- `offline` reads the cache only and never builds a transport; `canonical` reads the cache, then
+  the selected transport, only on a miss; every other policy is `PolicyNotSupported`.
+- Every file's `url` is read again from the contract's own bytes and given to
+  `RegistryLocation.from_url`, for every contract, whatever the transport and the policy. A URL
+  it refuses (the A3 subsection lists the forms `contracts.raw` accepts and it does not), or one
+  that names another commit or path than the contract, fails the batch before any request, with
+  an error that does not repeat the URL. Nothing is normalised.
+- The size of every object to fetch is checked against the cache's raw limit, and their total
+  against its budget, before the first request.
+- The whole batch is checked first (destinations, and existing workspace files verified), then
+  every object it needs is verified into the cache, cached ones before any request, and only then
+  is anything copied into the workspace. The first failure stops the batch: nothing else is
+  tried and nothing is published. Objects verified before the failure stay in the cache.
+- Every byte is verified, by the cache and again as it is copied; a corrupt cache entry fails
+  closed and stays; existing workspace files are re-verified, never trusted or overwritten.
+- Errors are `AccessError`s; one that wraps the lakehouse's, the contract module's or a
+  transport's error (`RawDataError`, and the `JSONDecodeError` and `UnicodeDecodeError` that
+  escape it, among them) keeps it as `__cause__` and names only its type.
+
+**Scenario J** ([`tests/acceptance/test_scenario_j.py`](tests/acceptance/test_scenario_j.py)):
+a synthetic research project materialised through access instead of a checkout of the lab, with
+the network guard allowing nothing: every object downloaded once from an injected registry
+opener; a fresh workspace served by the cache with no transport built; `offline` from the cache
+alone; `NotInCache` from an empty cache; a tampered or wrong-length file failing, never cached,
+with nothing published or retried; and every URL in A2's `STRICTER` list refused before any
+request.
+It also runs A2's frozen Medium-Blog materialisations, which download the same files here. No
+Medium-Blog code, workflow or data is used.
 
 ### A6: partitions
 

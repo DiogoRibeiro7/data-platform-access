@@ -178,9 +178,33 @@ Tests:
 
 ## A5: raw facade
 
+New code. `RawFiles` gives the two uses of the lab's `raw-data` command (one pin by SHA-256, and a
+batch of raw contracts into a workspace) a library API over A1's cache, A2's registry transport
+and A3's `contracts.raw`. No lab code is copied. The lab's `RawResolver` (`research/raw.py`,
+lines 84-136) and its command (`research/raw_cli.py`, `main`, lines 42-89) were read at the source
+commit: the facade's adapter has the resolver's shape (`cache_root`, and `resolve(pin)` giving a
+`ResolvedRaw` with the transport `cache` or `r2`), so that the copied `resolve_raw_contracts` runs
+unchanged and its report is the lab's. The mirror is opened by the lakehouse's
+`raw.cli.open_registry_mirror`, identical to the lab's (`research/raw_cli.py`, lines 19-39).
+Medium-Blog's materialisation is compared only through A2's frozen values, imported from A2's test
+module; nothing of Medium-Blog's is copied or run here.
+
 | File here | Original path at the source commit | Treatment |
 |---|---|---|
-| the raw-file facade | - | planned: new |
+| `src/data_platform_access/raw.py` | `python/src/data_platform_lab/research/raw.py` (`RawResolver`, lines 84-136), `python/src/data_platform_lab/research/raw_cli.py` (`main`, lines 42-89) | new, with the lab's behaviour: the cache first, the transport built only on a miss and only when one is selected, a corrupt entry failing closed, the transports `cache` and `r2` in the report, no fallback. `RawFiles.resolve` does what `raw-data --sha256` does and `RawFiles.materialise` what `raw-data --contract` does, through `resolve_raw_contracts`. Differs: the lab's resolver calls its mirror factory on each miss (its command memoises the factory with `functools.cache`); here the transport is built at most once per call. The lab copies each file into the workspace as soon as it is resolved, so a failure leaves the files before it published; here every object of the batch is verified into the cache (existing entries first, then the misses, after their sizes are checked against the cache's per-object limit and total budget) before anything is copied. The public registry is a second transport (`RawTransportFactory.registry`, reported as `registry`), and every file's URL is checked again by `RegistryLocation.from_url`, which is stricter than the lab's check. The mirror is opened without legacy credentials (the lab's command allows them). The policies are A1's `offline` and `canonical`. Errors are A1's, with the cause kept and only its type named, where the lab's command prints one fixed line. Every result carries `RetrievalMetadata` |
+
+Tests:
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `tests/test_raw.py` | - | new; sockets blocked. One section per rule: the policies and the explicit transport (no default transport; `offline` builds nothing; `canonical` builds the selected transport only on a miss, once per call; other policies refused), no version substitution, every URL checked again (A3's `EXTRA_STRICTER` URLs, of the kinds of A2's `STRICTER` list, under `canonical` and `offline`; a URL that disagrees with its contract; a contract changed while it is read), limits before any fetch, no switch after a failure (statuses, a connection reset, a missing mirror object, an unusable mirror configuration, the registry asked for a bare SHA-256), every byte verified (from the registry and the mirror, and existing workspace files), a corrupt cache entry failing closed and staying, atomic writes, the metadata, and errors (wrapped with their cause, `JSONDecodeError` and `UnicodeDecodeError` included, never repeating a token or a query string) |
+| `tests/acceptance/__init__.py`, `tests/acceptance/test_scenario_j.py` | - | new: Scenario J of the extraction plan, against a synthetic project (two raw contracts at an example commit, sharing one file, with a non-ASCII name and an empty file) and an injected opener, with the network guard allowing nothing. (1) A first run from an empty cache reads every object once from the registry, and the report and `registry_downloads` agree; (2) a second run into a fresh workspace reads only the cache and builds no transport; (3) `offline` materialises the same files from the cache alone; (4) `offline` with an empty cache is `NotInCache`, with nothing built; (5) a tampered, longer, shorter or empty file, served first or later, fails the run with no further request, nothing published and its bytes never cached; (6) A2's `STRICTER` URLs are refused before any request, with the registry, the mirror and `offline`. Then A2's nine frozen Medium-Blog materialisations, imported from `tests/test_medium_blog_compatibility_registry.py`, not copied: `RawFiles.materialise` gives the same report counts, `registry_downloads` and registry requests with the registry, `offline` and the mirror |
+| `tests/support/raw_transports.py` | - | new: test doubles for the transports: example mirror settings (computed fakes in the R2 shapes), an in-memory S3 client, and `record_builds`, which records every registry transport and mirror the facade builds |
+| `tests/golden/scenario-j-v1.json` | - | new: the reports and metadata of Scenario J's steps 1 to 3, compared byte for byte; every input is an example |
+| `README.md` | - | A5 lines: the raw facade's module subsection; outside it, the two sentences that said no module had arrived (the introduction's "This is the scaffold" and the modules' "Nothing has arrived yet") now say which have |
+| `CHANGELOG.md` | - | A5 entries under `[Unreleased]` |
+| `tests/test_dependency_boundary.py` | - | A5 line: the comment in `OPTIONAL_IMPORTS`; `raw` needs no extra |
+| `.github/workflows/ci.yml` | - | A5 section of the import check: from the installed wheel, a raw-file contract materialised offline, a miss in an empty cache and then a cache hit with nothing downloaded |
 
 ## A6: partitions
 

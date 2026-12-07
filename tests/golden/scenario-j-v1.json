@@ -1,0 +1,404 @@
+[
+  {
+    "step": "first run, canonical, empty cache",
+    "report": {
+      "contracts": [
+        {
+          "dataset": "example-population",
+          "repository": "DiogoRibeiro7/data",
+          "commit": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+          "contract_sha256": "3f33b361d1b616bd075a5f35f2c688c8d2c083484e9ff1bce1fef1b9af3dfb52",
+          "files": [
+            {
+              "source_path": "datasets/example-population/raw/population.csv",
+              "path": "data/population/population.csv",
+              "sha256": "4b43b6320679b5d688575e044e903e059ed1050ec625536d074a612279336605",
+              "size_bytes": 54,
+              "transport": "registry"
+            },
+            {
+              "source_path": "datasets/example-population/reference/regions.csv",
+              "path": "data/population/regions.csv",
+              "sha256": "dea6b8b6931b9a5add4d96eac974cf1829d9481934b307945c3cc33cd1bcee14",
+              "size_bytes": 52,
+              "transport": "registry"
+            }
+          ]
+        },
+        {
+          "dataset": "example-prices",
+          "repository": "DiogoRibeiro7/data",
+          "commit": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+          "contract_sha256": "5608e56c05e7d4e996e647f9fb363f22cd693f120c7a82567731cf6fe1a34fb8",
+          "files": [
+            {
+              "source_path": "datasets/example-prices/raw/prices.csv",
+              "path": "data/prices/prices.csv",
+              "sha256": "960e36a7a5670734c8523e8a058e4bacf409b07af854299c3a672378b6032f8c",
+              "size_bytes": 51,
+              "transport": "registry"
+            },
+            {
+              "source_path": "datasets/example-prices/reference/regions.csv",
+              "path": "data/prices/regions.csv",
+              "sha256": "dea6b8b6931b9a5add4d96eac974cf1829d9481934b307945c3cc33cd1bcee14",
+              "size_bytes": 52,
+              "transport": "cache"
+            },
+            {
+              "source_path": "datasets/example-prices/notes/données vides.txt",
+              "path": "data/prices/notes/données vides.txt",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "size_bytes": 0,
+              "transport": "registry"
+            }
+          ]
+        }
+      ],
+      "unique_destinations": 5,
+      "workspace_reused": 0,
+      "r2_downloads": 0,
+      "cache_hits": 1
+    },
+    "metadata": [
+      {
+        "schema_version": 1,
+        "dataset_id": "example-population",
+        "catalog_sha256": null,
+        "artifact_sha256": "4b43b6320679b5d688575e044e903e059ed1050ec625536d074a612279336605",
+        "size_bytes": 54,
+        "policy": "canonical",
+        "provider_id": "github",
+        "role": "canonical",
+        "transport": "registry",
+        "from_cache": false,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example-population",
+        "catalog_sha256": null,
+        "artifact_sha256": "dea6b8b6931b9a5add4d96eac974cf1829d9481934b307945c3cc33cd1bcee14",
+        "size_bytes": 52,
+        "policy": "canonical",
+        "provider_id": "github",
+        "role": "canonical",
+        "transport": "registry",
+        "from_cache": false,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example-prices",
+        "catalog_sha256": null,
+        "artifact_sha256": "960e36a7a5670734c8523e8a058e4bacf409b07af854299c3a672378b6032f8c",
+        "size_bytes": 51,
+        "policy": "canonical",
+        "provider_id": "github",
+        "role": "canonical",
+        "transport": "registry",
+        "from_cache": false,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example-prices",
+        "catalog_sha256": null,
+        "artifact_sha256": "dea6b8b6931b9a5add4d96eac974cf1829d9481934b307945c3cc33cd1bcee14",
+        "size_bytes": 52,
+        "policy": "canonical",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example-prices",
+        "catalog_sha256": null,
+        "artifact_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0,
+        "policy": "canonical",
+        "provider_id": "github",
+        "role": "canonical",
+        "transport": "registry",
+        "from_cache": false,
+        "verified": true,
+        "least_privilege": null
+      }
+    ]
+  },
+  {
+    "step": "fresh workspace, canonical, populated cache",
+    "report": {
+      "contracts": [
+        {
+          "dataset": "example-population",
+          "repository": "DiogoRibeiro7/data",
+          "commit": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+          "contract_sha256": "3f33b361d1b616bd075a5f35f2c688c8d2c083484e9ff1bce1fef1b9af3dfb52",
+          "files": [
+            {
+              "source_path": "datasets/example-population/raw/population.csv",
+              "path": "data/population/population.csv",
+              "sha256": "4b43b6320679b5d688575e044e903e059ed1050ec625536d074a612279336605",
+              "size_bytes": 54,
+              "transport": "cache"
+            },
+            {
+              "source_path": "datasets/example-population/reference/regions.csv",
+              "path": "data/population/regions.csv",
+              "sha256": "dea6b8b6931b9a5add4d96eac974cf1829d9481934b307945c3cc33cd1bcee14",
+              "size_bytes": 52,
+              "transport": "cache"
+            }
+          ]
+        },
+        {
+          "dataset": "example-prices",
+          "repository": "DiogoRibeiro7/data",
+          "commit": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+          "contract_sha256": "5608e56c05e7d4e996e647f9fb363f22cd693f120c7a82567731cf6fe1a34fb8",
+          "files": [
+            {
+              "source_path": "datasets/example-prices/raw/prices.csv",
+              "path": "data/prices/prices.csv",
+              "sha256": "960e36a7a5670734c8523e8a058e4bacf409b07af854299c3a672378b6032f8c",
+              "size_bytes": 51,
+              "transport": "cache"
+            },
+            {
+              "source_path": "datasets/example-prices/reference/regions.csv",
+              "path": "data/prices/regions.csv",
+              "sha256": "dea6b8b6931b9a5add4d96eac974cf1829d9481934b307945c3cc33cd1bcee14",
+              "size_bytes": 52,
+              "transport": "cache"
+            },
+            {
+              "source_path": "datasets/example-prices/notes/données vides.txt",
+              "path": "data/prices/notes/données vides.txt",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "size_bytes": 0,
+              "transport": "cache"
+            }
+          ]
+        }
+      ],
+      "unique_destinations": 5,
+      "workspace_reused": 0,
+      "r2_downloads": 0,
+      "cache_hits": 5
+    },
+    "metadata": [
+      {
+        "schema_version": 1,
+        "dataset_id": "example-population",
+        "catalog_sha256": null,
+        "artifact_sha256": "4b43b6320679b5d688575e044e903e059ed1050ec625536d074a612279336605",
+        "size_bytes": 54,
+        "policy": "canonical",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example-population",
+        "catalog_sha256": null,
+        "artifact_sha256": "dea6b8b6931b9a5add4d96eac974cf1829d9481934b307945c3cc33cd1bcee14",
+        "size_bytes": 52,
+        "policy": "canonical",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example-prices",
+        "catalog_sha256": null,
+        "artifact_sha256": "960e36a7a5670734c8523e8a058e4bacf409b07af854299c3a672378b6032f8c",
+        "size_bytes": 51,
+        "policy": "canonical",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example-prices",
+        "catalog_sha256": null,
+        "artifact_sha256": "dea6b8b6931b9a5add4d96eac974cf1829d9481934b307945c3cc33cd1bcee14",
+        "size_bytes": 52,
+        "policy": "canonical",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example-prices",
+        "catalog_sha256": null,
+        "artifact_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0,
+        "policy": "canonical",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      }
+    ]
+  },
+  {
+    "step": "fresh workspace, offline",
+    "report": {
+      "contracts": [
+        {
+          "dataset": "example-population",
+          "repository": "DiogoRibeiro7/data",
+          "commit": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+          "contract_sha256": "3f33b361d1b616bd075a5f35f2c688c8d2c083484e9ff1bce1fef1b9af3dfb52",
+          "files": [
+            {
+              "source_path": "datasets/example-population/raw/population.csv",
+              "path": "data/population/population.csv",
+              "sha256": "4b43b6320679b5d688575e044e903e059ed1050ec625536d074a612279336605",
+              "size_bytes": 54,
+              "transport": "cache"
+            },
+            {
+              "source_path": "datasets/example-population/reference/regions.csv",
+              "path": "data/population/regions.csv",
+              "sha256": "dea6b8b6931b9a5add4d96eac974cf1829d9481934b307945c3cc33cd1bcee14",
+              "size_bytes": 52,
+              "transport": "cache"
+            }
+          ]
+        },
+        {
+          "dataset": "example-prices",
+          "repository": "DiogoRibeiro7/data",
+          "commit": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+          "contract_sha256": "5608e56c05e7d4e996e647f9fb363f22cd693f120c7a82567731cf6fe1a34fb8",
+          "files": [
+            {
+              "source_path": "datasets/example-prices/raw/prices.csv",
+              "path": "data/prices/prices.csv",
+              "sha256": "960e36a7a5670734c8523e8a058e4bacf409b07af854299c3a672378b6032f8c",
+              "size_bytes": 51,
+              "transport": "cache"
+            },
+            {
+              "source_path": "datasets/example-prices/reference/regions.csv",
+              "path": "data/prices/regions.csv",
+              "sha256": "dea6b8b6931b9a5add4d96eac974cf1829d9481934b307945c3cc33cd1bcee14",
+              "size_bytes": 52,
+              "transport": "cache"
+            },
+            {
+              "source_path": "datasets/example-prices/notes/données vides.txt",
+              "path": "data/prices/notes/données vides.txt",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "size_bytes": 0,
+              "transport": "cache"
+            }
+          ]
+        }
+      ],
+      "unique_destinations": 5,
+      "workspace_reused": 0,
+      "r2_downloads": 0,
+      "cache_hits": 5
+    },
+    "metadata": [
+      {
+        "schema_version": 1,
+        "dataset_id": "example-population",
+        "catalog_sha256": null,
+        "artifact_sha256": "4b43b6320679b5d688575e044e903e059ed1050ec625536d074a612279336605",
+        "size_bytes": 54,
+        "policy": "offline",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example-population",
+        "catalog_sha256": null,
+        "artifact_sha256": "dea6b8b6931b9a5add4d96eac974cf1829d9481934b307945c3cc33cd1bcee14",
+        "size_bytes": 52,
+        "policy": "offline",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example-prices",
+        "catalog_sha256": null,
+        "artifact_sha256": "960e36a7a5670734c8523e8a058e4bacf409b07af854299c3a672378b6032f8c",
+        "size_bytes": 51,
+        "policy": "offline",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example-prices",
+        "catalog_sha256": null,
+        "artifact_sha256": "dea6b8b6931b9a5add4d96eac974cf1829d9481934b307945c3cc33cd1bcee14",
+        "size_bytes": 52,
+        "policy": "offline",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example-prices",
+        "catalog_sha256": null,
+        "artifact_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0,
+        "policy": "offline",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      }
+    ]
+  }
+]
