@@ -62,7 +62,9 @@ OPTIONAL_IMPORTS: dict[str, frozenset[str]] = {
     # A6 partitions: no extra. ``Tables`` is in ``client``, and reads through the lakehouse's
     # ``archive.partitioned``, which needs no driver.
     #
-    # A7 placements, targets and router: no extra.
+    # A7 placements, targets and router: no extra. ``targets`` reaches object storage only
+    # through connectors (``resolve_object_store`` and its stores; boto3 through connectors),
+    # and ``router`` reads connectors' provider registry and core's threshold policy.
 }
 """Third-party top-level packages each named module may import, as an optional extra."""
 EXTRAS = {"pandas": "pandas", "polars": "polars"}

@@ -228,6 +228,7 @@ def test_each_kind_has_its_key_and_area(tmp_path: Path, cache: Cache) -> None:
         EntryKind.CATALOGUE_V1: f"catalog/v1/{DIGEST}.json",
         EntryKind.CATALOGUE_V2: f"catalog/v2/{DIGEST}.json",
         EntryKind.CATALOGUE_V3: f"catalog/v3/{DIGEST}.json",
+        EntryKind.CATALOGUE_V4: f"catalog/v4/{DIGEST}.json",
         EntryKind.PARQUET: f"parquet/v1/{DIGEST}.parquet",
     }
     for kind, key in keys.items():
@@ -810,6 +811,7 @@ def test_usage_counts_entries_temporary_and_other_files(tmp_path: Path, cache: C
         EntryKind.CATALOGUE_V1: (1, len(MANIFEST)),
         EntryKind.CATALOGUE_V2: (0, 0),
         EntryKind.CATALOGUE_V3: (0, 0),
+        EntryKind.CATALOGUE_V4: (0, 0),
         EntryKind.PARQUET: (1, len(PAYLOAD)),
     }
     assert usage.entries == 3

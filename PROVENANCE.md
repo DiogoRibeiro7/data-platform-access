@@ -286,8 +286,40 @@ of one package cannot be installed together, so the connectors pin moves with it
 
 ## A7: placements, targets and router
 
+New code. The lab has no placement catalogue, target resolution or router: it reads one archive,
+as A4's client does. ADR 0005 (catalogue and registry authority) and ADR 0006 (retrieval
+policies and cache) were read at the source commit (unchanged since); the lakehouse's `archive.catalogue` (`TableEntry`, `parse_manifest`,
+`canonical`, the `catalog/v1` and `catalog/v2` namespaces and `MAX_MANIFEST`) at its tag
+`v0.2.0`; connectors' `providers.registry`, `object_storage.roles`, `object_storage.local` and
+`object_storage.s3` at `v0.2.0`; and core's `config.providers` (the threshold policy `gate`) and
+`config.extensions` at `v0.2.0`. Nothing is copied. A placement catalogue is not registered with
+the lakehouse's `register_manifest_parser`: it has its own namespace (`catalog/v4`), names its
+base and copies none of its entries, so every v1 and v2 read is unchanged.
+
 | File here | Original path at the source commit | Treatment |
 |---|---|---|
-| `src/data_platform_access/placements.py` | - | planned: new |
-| `src/data_platform_access/targets.py` | - | planned: new |
-| `src/data_platform_access/router.py` | - | planned: new |
+| `src/data_platform_access/placements.py` | - | new: catalogue manifest schema version 4, its pure encoder, and its parser and binding to a v1 or v2 base, with every refusal |
+| `src/data_platform_access/targets.py` | - | new: provider IDs resolved from local settings when a location is read; the readers' extension point and the object-storage reader (connectors' `resolve_object_store` with `curated-read`, without legacy credentials or locations, or a local directory) |
+| `src/data_platform_access/router.py` | - | new: the policies `offline`, `canonical`, `preferred` and `remote` over a table's locations, with the reader, provider-registry, health and quota gates (connectors' `assess`, core's `gate`) |
+| `src/data_platform_access/client.py` | - | A7 lines, new: the `router` argument and property, `from_env`'s router (`DATA_PLATFORM_TARGETS`), the recognition of a placement version (`_call`: the cache, then one archive read under `canonical`, `preferred` and `remote` for a client with a router, whose store a v1 or v2 read then reuses), routed sessions, the placement read (`_base`, `_placement`, `_artifact_reader`, `_placed`), `load`'s and `stream`'s `provider` argument (`_check_provider`), and `_entry`'s refusal of a cached placement catalogue. Every v1, v2 and v3 path is A4's and A6's, unchanged |
+| `src/data_platform_access/cache.py` | - | A7 lines: `EntryKind.CATALOGUE_V4` (`catalog/v4/<sha256>.json` in the curated area), `Cache.resolve_routed` for the router's policies; `resolve`'s body moves unchanged into `_resolve`, which both call |
+| `src/data_platform_access/policy.py` | - | A7 lines: `ROUTED_POLICIES`, `require_routed`, and a paragraph of the module docstring. `SUPPORTED_POLICIES` and `require_supported` are unchanged |
+| `src/data_platform_access/errors.py` | - | A7 lines: `QuotaRefused`, a `PolicyRefused` |
+
+Tests:
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `tests/test_placements.py` | - | new: the encoder's determinism and round trip, each refusal of the parser (identity, bytes, size, hash, canonical form, every key, schema version, base namespace and identity, tables, locations, receipts, roles, the canonical location, order, and values shaped like URLs, hosts, buckets, paths, e-mail addresses, account, project and key identifiers as provider, engine or format, none shown in the message), and each refusal of the binding (a table hash that disagrees with the base, another base's entries, tables missing on either side, the wrong namespace, a `content_sha256` receipt) |
+| `tests/test_targets.py` | - | new; sockets blocked. Laziness (no setting read until a location is opened), the providers and settings, local targets (never created), S3 targets through connectors' `S3BlobStore` against an in-memory client (the role, a settings prefix, missing settings, least privilege), unusable kinds, roles and prefixes, the extension point; no message shows a setting's value |
+| `tests/test_router.py` | - | new; sockets blocked. Every branch: requests, cache hits and `offline` consulting nothing, `canonical`, `remote`, `preferred`'s order (health, quota headroom, catalogue order), the reader, registry, health and quota gates (85%, 95%, unknown, unregistered, an essential read), refusals naming the policy and locations, and `read` moving on only under `preferred` |
+| `tests/test_client_placements.py` | - | new; sockets blocked. v2 versions with and without a router (one probe, one store, the same records), `preferred` and `remote` still unsupported for them, the `provider` argument, `describe`'s refusal, metadata without targets, a client without a router, `offline`, unknown columns and tables, a corrupt cached table, a placement catalogue that does not verify or whose base is missing, least privilege, `from_env` |
+| `tests/acceptance/test_scenario_g.py` | - | new: Scenario G of the plan (see README.md, A7) |
+| `tests/acceptance/test_scenario_h.py` | - | new: Scenario H of the plan (see README.md, A7) |
+| `tests/acceptance/test_scenario_i.py` | - | new: Scenario I of the plan (see README.md, A7) |
+| `tests/support/placed_archive.py` | - | new: placement catalogues encoded by `placements.encode` over a base `build_archive` published, providers as local directories with byte-identical copies, their target settings, example providers, quotas and measurements in a provider registry of the test's own, and a recorder of the targets built and artifacts opened; every name is an example |
+| `tests/test_cache.py` | - | A7 lines: the key and usage of `EntryKind.CATALOGUE_V4` in the two tests that list every kind |
+| `tests/test_dependency_boundary.py` | - | A7 lines: the comment in `OPTIONAL_IMPORTS` (no extra) |
+| `README.md` | - | A7 lines: the A7 subsection; outside it, the introduction's list of what has arrived |
+| `CHANGELOG.md` | - | A7 entries under `[Unreleased]` |
+| `.github/workflows/ci.yml` | - | A7 section of the import check: from the installed wheel, a placement catalogue encoded, read back and refused with a host as provider, the policies and reader installed, and an offline client with a target over an empty cache (`NotInCache`, `describe` refused, `hybrid` refused) |

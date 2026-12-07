@@ -9,7 +9,8 @@ a cache the lab populated is read as it is, with no download:
   (model catalogues), ``catalog/v2/<sha256>.json`` (generic Silver catalogues) and
   ``catalog/v3/<sha256>.json`` (partition-set catalogues), and Parquet artifacts and shards at
   ``parquet/v1/<sha256>.parquet``, as the lab's ``DataCatalog`` and ``PartitionCatalog`` write
-  them. These are also the keys of the curated archive and of the raw mirror.
+  them. These are also the keys of the curated archive and of the raw mirror. Placement
+  catalogues (A7, :mod:`~data_platform_access.placements`) are at ``catalog/v4/<sha256>.json``.
 
 Every rule below holds for every entry kind:
 
@@ -28,7 +29,9 @@ Every rule below holds for every entry kind:
   total budget of :class:`CacheConfig`.
 * **One location, chosen by the policy.** :meth:`Cache.resolve` reads the cache, then - only
   under the ``canonical`` policy and only on a miss - opens the one :class:`Fetcher` it was
-  given, once. After a failure it tries nothing else.
+  given, once. After a failure it tries nothing else. :meth:`Cache.resolve_routed` is the same
+  read for the router (A7), which also implements ``preferred`` and ``remote``: each call still
+  opens at most the one fetcher it is given.
 
 The cache directories must be private to the user and trusted: hashes prove integrity, not
 authenticity, as in the lab.
@@ -58,7 +61,7 @@ from data_platform_access.errors import (
     sanitise,
     shown,
 )
-from data_platform_access.policy import Policy, require_supported
+from data_platform_access.policy import Policy, require_routed, require_supported
 
 CACHE_DIR_VARIABLE = "DATA_PLATFORM_CACHE_DIR"
 """The directory that holds ``raw/`` and ``curated/``."""
@@ -89,6 +92,8 @@ class EntryKind(StrEnum):
     """A generic Silver catalogue: ``catalog/v2/<sha256>.json``."""
     CATALOGUE_V3 = "catalogue-v3"
     """A partition-set catalogue: ``catalog/v3/<sha256>.json``."""
+    CATALOGUE_V4 = "catalogue-v4"
+    """A placement catalogue: ``catalog/v4/<sha256>.json`` (A7)."""
     PARQUET = "parquet"
     """A Parquet artifact or shard: ``parquet/v1/<sha256>.parquet``."""
 
@@ -118,6 +123,7 @@ _LAYOUTS = {
     EntryKind.CATALOGUE_V1: _Layout(True, "catalog/v1", ".json", ".research-"),
     EntryKind.CATALOGUE_V2: _Layout(True, "catalog/v2", ".json", ".research-"),
     EntryKind.CATALOGUE_V3: _Layout(True, "catalog/v3", ".json", ".research-"),
+    EntryKind.CATALOGUE_V4: _Layout(True, "catalog/v4", ".json", ".research-"),
     EntryKind.PARQUET: _Layout(True, "parquet/v1", ".parquet", ".research-"),
 }
 
@@ -667,7 +673,37 @@ class Cache:
           failure to open or read raises :class:`~data_platform_access.errors.ResolutionError`
           with the original exception as ``__cause__``; no other location is tried.
         """
-        selected = require_supported(policy)
+        return self._resolve(kind, sha256, size_bytes, require_supported(policy), fetcher)
+
+    def resolve_routed(
+        self,
+        kind: EntryKind | str,
+        sha256: str,
+        size_bytes: int | None = None,
+        *,
+        policy: Policy | str,
+        fetcher: Fetcher | None = None,
+    ) -> CachedEntry:
+        """Return the verified entry as :meth:`resolve` does, for the router's policies.
+
+        The router (A7) reads a placement catalogue's tables under ``offline``, ``canonical``,
+        ``preferred`` or ``remote``; ``local`` and ``hybrid`` raise :class:`~data_platform_
+        access.errors.PolicyNotSupported`. The rules are :meth:`resolve`'s: the cache first, a
+        corrupt entry failing closed, and on a miss nothing under ``offline``, otherwise
+        ``fetcher`` opened once after the limits are checked. Which location ``fetcher`` reads,
+        and whether another may be tried after it failed, is the router's decision; this call
+        tries nothing else.
+        """
+        return self._resolve(kind, sha256, size_bytes, require_routed(policy), fetcher)
+
+    def _resolve(
+        self,
+        kind: EntryKind | str,
+        sha256: str,
+        size_bytes: int | None,
+        selected: Policy,
+        fetcher: Fetcher | None,
+    ) -> CachedEntry:
         kind = self._identity(kind, sha256, size_bytes, policy=selected)
         cache_location = self.location(kind)
         found = self._find(kind, sha256, size_bytes, selected)

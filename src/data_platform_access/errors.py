@@ -145,3 +145,12 @@ class ResolutionError(AccessError):
 
     No other location is tried after the failure.
     """
+
+
+class QuotaRefused(PolicyRefused):
+    """A provider's quota assessment does not allow the read; nothing was requested.
+
+    The router raises it when every location the policy allows is refused by the threshold
+    policy of data-platform-core (85% refuses large reads, 95% refuses non-essential ones;
+    unknown usage does not establish capacity for a large read). Nothing raises a quota.
+    """

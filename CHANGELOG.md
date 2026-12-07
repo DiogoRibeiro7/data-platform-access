@@ -13,6 +13,40 @@ All notable changes to this package are recorded here. Versions follow semantic 
 
 <!-- A7 placements, targets and router: placements, targets, router -->
 
+### Added
+
+- `data_platform_access.placements`: placement catalogues, catalogue manifest schema version 4
+  (`catalog/v4/<sha256>.json`, ADR 0005). One names a v1 or v2 base catalogue by its identity and
+  lists every table's locations, each exactly a logical `provider_id`, `engine`, `format`,
+  `role` (`canonical` or `serving`) and `receipt` (the hash an independent verification found and
+  a reference); it copies no base entry, so v1, v2 and the lakehouse's parsers are unchanged.
+  `encode` is pure and deterministic; `read_manifest`, `bind` and `parse` check the identity, the
+  manifest limit, the canonical form, every key and logical name (values shaped like URLs, hosts,
+  buckets, account, project or key identifiers are refused), one canonical location per table
+  with the table's Parquet SHA-256 as its receipt, and the base's tables and hashes. A
+  `content_sha256` receipt is refused: neither a v1 nor a v2 catalogue records the canonical
+  content hash; a serving copy of the Parquet artifact, with its SHA-256 as receipt, is
+  supported.
+- `data_platform_access.targets`: a location's provider ID resolved from local settings only
+  (`DATA_PLATFORM_TARGETS`, `DATA_PLATFORM_TARGET_<PROVIDER>`: `local:<directory>`,
+  `s3:curated-read` or `s3:curated-read:<PREFIX>`), when a location is first read and never
+  before; a readers' extension point keyed by engine and format for A8 to A10, with the
+  object-storage reader of Parquet artifacts (connectors' `resolve_object_store` with the
+  `curated-read` role, or a local directory). Errors name settings, never their values.
+- `data_platform_access.router`: the location a read may use under `offline`, `canonical`,
+  `preferred` and `remote` (ADR 0006), through the reader, provider-registry, health (an input;
+  unknown by default, and not healthy) and quota gates (connectors' `assess` and core's threshold
+  policy: 95% refuses non-essential reads, 85% large ones, unknown usage is not zero), moving to
+  another location only under `preferred` and after a failure, never to another version.
+  `local` and `hybrid` stay `PolicyNotSupported`.
+- `DataClient(router=...)` and `DataClient.router`; `load` and `stream` take a placement
+  catalogue's identity as `version`, and `provider=` under `remote`; `from_env` gives the client
+  a router when `DATA_PLATFORM_TARGETS` is set. The metadata names the location read (provider
+  ID, role); its schema is unchanged. v1 and v2 versions read as before.
+- `ROUTED_POLICIES` and `require_routed`, `EntryKind.CATALOGUE_V4` and `Cache.resolve_routed`,
+  and `QuotaRefused`, a `PolicyRefused`.
+- Scenarios G (relocation), H (provider failure) and I (quota) as acceptance tests.
+
 ## [0.1.0] - 2026-12-07
 
 First version: the retrieval policies and the verified cache, the public-registry transport for
