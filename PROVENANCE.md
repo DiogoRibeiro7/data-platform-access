@@ -67,14 +67,25 @@ repository.
 ## A1: cache, policy, result and errors
 
 New code. The cache keeps the key layouts of the lab's raw and curated caches, so that existing
-caches are reused without a download.
+caches are reused without a download. No lab code is copied: the layouts, temporary-file names
+and verification rules were read from the source commit and are checked against a cache the
+lab's own code wrote.
 
 | File here | Original path at the source commit | Treatment |
 |---|---|---|
-| `src/data_platform_access/policy.py` | - | planned: new |
-| `src/data_platform_access/cache.py` | `python/src/data_platform_lab/research/raw.py`, `python/src/data_platform_lab/research/catalog.py` (cache layouts) | planned: new |
-| `src/data_platform_access/result.py` | - | planned: new |
-| `src/data_platform_access/errors.py` | - | planned: new |
+| `src/data_platform_access/policy.py` | - | new: `Policy` with the six names of ADR 0006 (`docs/architecture/adr/0006-retrieval-policies-and-cache.md`), `DEFAULT_POLICY`, `SUPPORTED_POLICIES`, `parse_policy` (exact names only) and `require_supported` |
+| `src/data_platform_access/cache.py` | `python/src/data_platform_lab/research/raw.py` (`RawPin.key`, `RawResolver`, `verify_raw_stream`), `python/src/data_platform_lab/research/catalog.py` (`_catalog_key`, `_artifact_key`, `_cache_write`, `DataCatalog._cache_path`, `_get_manifest` and `load`, `MAX_MANIFEST`, `MAX_ARTIFACT`), `python/src/data_platform_lab/research/partitioned.py` (`_manifest_key`) | new, with the lab's behaviour: the keys `sha256/<sha256>`, `catalog/v1/`, `catalog/v2/` and `catalog/v3/<sha256>.json` and `parquet/v1/<sha256>.parquet`; temporary files in the entry's directory named as the lab names them (`NamedTemporaryFile`'s `tmp` prefix for raw objects, `mkstemp(prefix=".research-")` for curated files); a cached entry re-hashed on every read, a symbolic link or non-file refused, the root-escape check; bytes verified before the hard link, an entry another writer linked first re-verified; a corrupt entry failing closed and never replaced; catalogue and Parquet limits of 1 MiB and 64 MiB. Differs: raw objects are fsynced before the link (the lab's `RawResolver` does not fsync; its catalogue does); one `Cache` serves both areas, with `CacheConfig.from_env` locating them; pins are checked against per-kind limits and an optional total budget before any fetch; the location read on a miss is a `Fetcher` the caller supplies, under a `Policy`; `usage`, `verify`, `invalidate` and `stats` are new; errors are the `errors` module's |
+| `src/data_platform_access/result.py` | - | new: `RetrievalMetadata` and `Retrieved`, after the extraction plan's API sketch, with every field validated. Differs from the sketch: fields are keyword-only, and `dataset_id` may be `None`, for a raw object resolved by its SHA-256 alone |
+| `src/data_platform_access/errors.py` | - | new: `AccessError` and its subclasses, and `sanitise` for messages |
+
+Tests:
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `tests/test_policy.py`, `tests/test_errors.py`, `tests/test_result.py`, `tests/test_cache.py` | - | new. `test_cache.py` blocks sockets and has one section per rule: no silent upstream fallback, no version substitution, no switch of location after a failure, every read verified, corrupt entries failing closed, atomic writes, limits before any fetch, sanitised errors |
+| `tests/golden/retrieval-metadata-v1.json` | - | new: the `describe()` record of three example retrievals (an offline cache hit, a canonical archive read, a raw object from the registry), compared byte for byte; `tests/golden/.gitattributes` keeps its line endings unconverted |
+| `tests/test_lab_compatibility_cache.py` | - | new: byte-equality with the lab's caches. With sockets blocked, access reads every entry of the fixture below as a cache hit under `offline` and `canonical` with no fetcher opened, also through `DATA_PLATFORM_RAW_CACHE` and `DATA_PLATFORM_CURATED_CACHE`; access writes the same paths and bytes; its temporary names follow the lab's; and the lab's leftover temporary files are reported, not read. Frozen from the lab: the relative paths, sizes and SHA-256s of the fixture, the outputs of `RawPin.key`, `_catalog_key` (v1 and v2), `partitioned._manifest_key` and `_artifact_key`, `MAX_MANIFEST` and `MAX_ARTIFACT`, and the temporary names the lab hard-linked from |
+| `tests/fixtures/lab_cache_d8ad4d5/raw/`, `tests/fixtures/lab_cache_d8ad4d5/curated/` | written by `python/src/data_platform_lab/research/raw.py` and `research/catalog.py` | generated: a cache populated by the lab's own code at the source commit (a `git archive` export of `python/src`, with DataExcept 1.2.0, core v0.2.0 and connectors v0.1.0) on Python 3.11, 3.12, 3.13 and 3.14, which wrote identical trees: `RawResolver.resolve` of two example raw objects from an in-memory mirror, and `publish_catalogue` of a v2 generic Silver catalogue (one table) and a v1 `ons-pay` catalogue (three tables) into a `LocalBlobStore`, then `DataCatalog.list` and `load` of one table of each. Six files, byte for byte as written; every input is a neutral example (an example registry commit, `example.org` URLs, opaque example Parquet bytes). `.gitattributes` there keeps their line endings unconverted |
 
 ## A2: registry transport
 

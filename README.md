@@ -72,14 +72,64 @@ them.
 
 ### A1: cache, policy, result and errors
 
-Planned.
+The retrieval policies, the verified cache, the metadata every result carries, and the errors.
+There is no network code here: a cache miss is read through a `Fetcher` the caller supplies,
+which the client and the raw facade will build.
 
 | Module | Contents | Extra |
 |---|---|---|
-| `data_platform_access.policy` | the `Policy` enumeration; this version implements `offline` and `canonical`, and any other policy is refused, never lowered to another | none |
-| `data_platform_access.cache` | the verified cache: location and limits, usage, verification, explicit invalidation, hit and miss statistics | none |
-| `data_platform_access.result` | `Retrieved` and `RetrievalMetadata`: the resolved version, location, provider, policy and verification of every result | none |
-| `data_platform_access.errors` | errors that name the policy and the locations tried, with the lakehouse's error as their cause | none |
+| `data_platform_access.policy` | `Policy`, with the six names of ADR 0006 (`offline`, `canonical`, `local`, `preferred`, `remote`, `hybrid`); `parse_policy` accepts the exact names only, and `require_supported` passes `offline` and `canonical` and refuses the other four with `PolicyNotSupported`, never lowering them to another policy | none |
+| `data_platform_access.cache` | `CacheConfig` (the two directories, the limits, `from_env`) and `Cache`: `lookup` and `store` (the primitives), `resolve` (the cache, then one `Fetcher` under the policy), `usage`, `verify`, `invalidate` and `stats` (hits, misses, bytes fetched) | none |
+| `data_platform_access.result` | `Retrieved[T]` and `RetrievalMetadata` (schema version 1): the resolved version, provider, role, transport and policy of every result, whether it came from the cache, and that it was verified; `describe()` gives JSON, frozen in `tests/golden/retrieval-metadata-v1.json` | none |
+| `data_platform_access.errors` | `AccessError` (a `ValueError`) and `NotInCache`, `VerificationFailed`, `PolicyRefused`, `PolicyNotSupported` (a `PolicyRefused`) and `ResolutionError`: each names the policy and the locations tried, keeps the lower layer's error as `__cause__`, and has a sanitised message | none |
+
+**Where the cache lives.** `DATA_PLATFORM_CACHE_DIR` holds `raw/` and `curated/`, and
+`DATA_PLATFORM_RAW_CACHE` and `DATA_PLATFORM_CURATED_CACHE` override each one. Without them the
+cache is `data-platform/` in the user cache directory (`%LOCALAPPDATA%` on Windows,
+`~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` elsewhere). Empty values count as
+unset.
+
+**The lab's caches are reused as they are.** The key layouts are the lab's: raw objects at
+`sha256/<sha256>`, as `research/raw.py` writes them, and curated files at
+`catalog/v1/<sha256>.json`, `catalog/v2/<sha256>.json`, `catalog/v3/<sha256>.json` and
+`parquet/v1/<sha256>.parquet`, as `research/catalog.py` and `research/partitioned.py` write
+them. Temporary files have the lab's names (`tmp*` for raw objects, `.research-*` for curated
+files) in the entry's own directory, and are reported, never read. To use what the lab has
+already downloaded:
+
+```sh
+export DATA_PLATFORM_RAW_CACHE=~/.cache/dpl/raw
+export DATA_PLATFORM_CURATED_CACHE=~/.cache/data-platform-lab/research
+```
+
+[`tests/test_lab_compatibility_cache.py`](tests/test_lab_compatibility_cache.py) reads a cache
+written by the lab's own code at the source commit: every entry is a hit and nothing is fetched.
+
+**What the cache guarantees**, each tested in [`tests/test_cache.py`](tests/test_cache.py):
+
+- `offline` reads the cache only: a miss is `NotInCache`, and the fetcher is never opened.
+  `canonical` reads the cache, then opens its one fetcher once, only on a miss. After a failure,
+  a `ResolutionError` with the original error as its cause, nothing else is tried. Any other
+  policy is refused before anything is read, even when the entry is cached.
+- A version is a full lowercase SHA-256 everywhere; `latest`, abbreviations and upper case are
+  refused.
+- Every read re-hashes the entry, and checks its exact length when the pin names one.
+- A write goes to a temporary file in the entry's directory, is verified and fsynced, and is then
+  hard-linked into place. An entry another writer linked first is re-verified, never trusted or
+  overwritten.
+- Limits are checked before any fetch: the pinned size against the limit for its kind (1 MiB for
+  catalogues and 64 MiB for Parquet, the lab's; raw objects have none by default) and against
+  the optional total budget. A catalogue, pinned by its SHA-256 alone, is checked on the length
+  its location declares, before its body is read. An entry over a limit is `PolicyRefused`;
+  nothing is evicted.
+- Messages keep only a URL's scheme, host, port and path, and mask credential-like assignments,
+  so they never show a credential, a token, a signed URL or a query string.
+
+**A corrupt entry fails closed, and only `invalidate` removes it.** ADR 0006 says a mismatch
+deletes the entry; the lab's code fails closed without deleting it. This package keeps the
+code's behaviour: a corrupt entry raises `VerificationFailed` and stays where it is, not
+deleted, fetched again or replaced, so the evidence survives. `Cache.verify()` reports it, and
+`Cache.invalidate(sha256)` is the only operation that removes an entry.
 
 ### A2: registry transport
 
