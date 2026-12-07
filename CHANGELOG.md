@@ -137,4 +137,33 @@ and removes the markers.
 
 <!-- A6 partitions -->
 
+- Added: `client.Tables`, as `DataClient.tables`, with `partitions(dataset, *, version,
+  partition_set, values=(), output="arrow", policy=None)`: the selected partitions of a
+  partitioned (catalogue v3) table, read through the lakehouse's `archive.partitioned`, with only
+  the selected values' shards fetched, every shard and the partition set verified, and the shards
+  concatenated into one Arrow table in the catalogue's order. The outputs are `arrow`, `batches`,
+  `records`, `pandas` and `polars`; `path` is a `SelectionError`. The metadata is one
+  `RetrievalMetadata` per shard.
+- Added: the client's rules for partitions: `offline` constructs no store; `canonical` reads the
+  cache, then the one archive, lazily, once per call; other policies are refused; a wrong
+  version or partition set, an unknown value or a catalogue without the table fails before any
+  shard is fetched; the selected shards are checked against the cache's limit and budget
+  together before the first is fetched; nothing else is tried after a failure.
+- Added: discovery shows partitioned tables: `list`, `search` and `versions` list `catalog/v3/`
+  as well and return them after the v1 and v2 tables, as `DatasetVersion`s with
+  `partition_set`, `partition_column` and `partition_values` (and `partitioned`, the lakehouse's
+  entry). `load`, `stream` and `describe` refuse a version cached as a partitioned catalogue.
+- Added: `outputs.read_shards`.
+- Added: the Scenario E acceptance test (`tests/acceptance/test_scenario_e.py`), on a v3 archive
+  built by the lakehouse's own code, locally and through `S3BlobStore` against an in-memory S3
+  client, with the metadata frozen in `tests/golden/scenario-e-v1.json`.
+- Changed: `data-platform-lakehouse` is pinned to its tag `v0.1.0` (commit
+  `b7525fad71487fa66adbcddeb770595265974f38`, which adds `archive.partitioned`); nothing else in
+  the lock moved.
+- Differs from data-platform-lab: the lab's partitioned command loads through `PartitionCatalog`
+  with the archive as its store, and returns the selection report with the shards' paths; here
+  the client verifies the catalogue and every selected shard into the cache itself (with the
+  cache's limits and budget), runs `PartitionCatalog.load` over the cache alone, and returns the
+  rows as one Arrow table.
+
 <!-- A7 placements, targets and router: placements, targets, router -->

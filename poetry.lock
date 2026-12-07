@@ -200,8 +200,8 @@ pyarrow = ["pyarrow (>=17.0.0)"]
 [package.source]
 type = "git"
 url = "https://github.com/DiogoRibeiro7/data-platform-lakehouse.git"
-reference = "73645f40c92f6ac052813acc1686a0168b28322c"
-resolved_reference = "73645f40c92f6ac052813acc1686a0168b28322c"
+reference = "v0.1.0"
+resolved_reference = "b7525fad71487fa66adbcddeb770595265974f38"
 
 [[package]]
 name = "dataexcept"
@@ -1289,4 +1289,4 @@ polars = ["polars"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "f18997ee6688354533031e5a546d8fcb45be645463ca3490fb040f480e9ce270"
+content-hash = "361760873d24c45ae999de4f43e8cef5f46ab3a9a5fcc9a1b702cb31b5ff0a6a"

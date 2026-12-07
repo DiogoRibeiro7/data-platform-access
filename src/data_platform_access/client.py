@@ -2,19 +2,24 @@
 
 :class:`DataClient` reads the lakehouse's curated research archive: content-addressed
 catalogues (``catalog/v1/<sha256>.json`` for the frozen v1 models, ``catalog/v2/<sha256>.json``
-for generic Silver tables) and the Parquet tables they pin (``parquet/v1/<sha256>.parquet``).
+for generic Silver tables, ``catalog/v3/<sha256>.json`` for partitioned tables) and the Parquet
+tables and shards they pin (``parquet/v1/<sha256>.parquet``).
 
 * **Discovery** (:meth:`~DataClient.list`, :meth:`~DataClient.search`,
-  :meth:`~DataClient.versions`) goes through the lakehouse's ``DataCatalog``, built over the
-  verified cache and never given a store: under ``canonical`` with an archive, every catalogue
-  the archive lists is first verified into the cache. A :class:`DatasetVersion` is one table
-  at one catalogue version. There is no "latest": :meth:`~DataClient.versions` lists them all,
-  in the order of their catalogue identities, never by date.
+  :meth:`~DataClient.versions`) goes through the lakehouse's ``DataCatalog`` and
+  ``PartitionCatalog``, built over the verified cache and never given a store: under
+  ``canonical`` with an archive, every catalogue the archive lists is first verified into the
+  cache. A :class:`DatasetVersion` is one table at one catalogue version. There is no "latest":
+  :meth:`~DataClient.versions` lists them all, in the order of their catalogue identities,
+  never by date.
 * **Retrieval** (:meth:`~DataClient.load`, :meth:`~DataClient.stream`,
   :meth:`~DataClient.resolve_contract`) needs the version: the catalogue's full SHA-256, which
   fixes the table's Parquet SHA-256 and size. A version that is not a full lowercase SHA-256,
   or a catalogue that does not hold the table, fails; another version is never tried. In an
   article contract, a Parquet pin that disagrees with its catalogue fails.
+* **Partitions** (:meth:`Tables.partitions`, as ``client.tables``) of a partitioned table need
+  its version and its partition set's full SHA-256 as well; only the selected partitions'
+  shards are read, each verified, and they are returned as one Arrow table.
 
 The rules, for every call:
 
@@ -34,7 +39,8 @@ The rules, for every call:
   hashed again, so what is parsed is what was verified. A corrupt cache entry fails closed: it
   is not deleted, fetched again or replaced; only ``cache.invalidate`` removes it.
 * **Limits before any fetch**: a table's size, from its catalogue entry (``TableEntry.size_bytes``),
-  against the cache's limits and budget, and the tables of an article contract together.
+  against the cache's limits and budget, the tables of an article contract together, and the
+  selected shards of a partitioned table together.
 * **Least privilege.** Each archive read records in its metadata whether the credential was
   the ``curated-read`` role's own read-only pair (``least_privilege`` true) or the publisher
   pair the role falls back to (false). With ``require_least_privilege`` (or
@@ -79,6 +85,13 @@ from data_platform_lakehouse.archive.catalogue import (
     TableEntry,
     parse_manifest,
 )
+from data_platform_lakehouse.archive.partitioned import (
+    PARTITION_PREFIX,
+    PartitionCatalog,
+    PartitionedEntry,
+    Shard,
+    parse_partitioned,
+)
 from data_platform_lakehouse.archive.registry import RegistryError
 
 from data_platform_access import outputs
@@ -92,7 +105,7 @@ from data_platform_access.errors import (
     VerificationFailed,
     shown,
 )
-from data_platform_access.outputs import Filter, Output
+from data_platform_access.outputs import Filter, Output, SelectionError
 from data_platform_access.policy import DEFAULT_POLICY, Policy, require_supported
 from data_platform_access.raw import RawFiles, RawTransportFactory
 from data_platform_access.result import RetrievalMetadata, Retrieved, Role
@@ -120,6 +133,7 @@ _DISCOVERY_FILTERS = ("layer", "source", "column")
 _CATALOGUES = (
     (EntryKind.CATALOGUE_V1, CATALOG_PREFIX),
     (EntryKind.CATALOGUE_V2, GENERIC_CATALOG_PREFIX),
+    (EntryKind.CATALOGUE_V3, PARTITION_PREFIX),
 )
 
 
@@ -215,13 +229,20 @@ class DatasetVersion:
 
     ``version`` is the catalogue's SHA-256, which fixes the table's bytes (``artifact_sha256``)
     and size. :meth:`describe` is the lakehouse's ``TableEntry.describe()`` record.
+
+    A partitioned table (catalogue v3) is read with :meth:`Tables.partitions`, not ``load``:
+    its ``partition_set`` is set, ``artifact_sha256`` is that partition set's SHA-256 (the
+    identity of its shard inventory), ``size_bytes`` the size of all its shards, and
+    :meth:`describe` the lakehouse's ``PartitionedEntry.describe()`` record.
     """
 
     dataset_id: str
     version: str
-    """The catalogue's SHA-256: the value ``load`` takes as ``version``."""
+    """The catalogue's SHA-256: the value ``load`` (or ``tables.partitions``) takes as
+    ``version``."""
     artifact_sha256: str
-    """The SHA-256 of the table's Parquet file, fixed by the version."""
+    """The SHA-256 of the table's Parquet file, fixed by the version; for a partitioned table,
+    of its partition set."""
     size_bytes: int
     rows: int
     layer: str
@@ -230,7 +251,16 @@ class DatasetVersion:
     sources: tuple[str, ...]
     """The registry datasets the table was curated from."""
     entry: TableEntry = field(repr=False, compare=False)
-    """The lakehouse's catalogue entry."""
+    """The lakehouse's catalogue entry (for a partitioned table, the entry it was cut from)."""
+    partition_set: str | None = None
+    """For a partitioned table, its partition set's SHA-256: the value ``tables.partitions``
+    takes as ``partition_set``; ``None`` for a whole table."""
+    partition_column: str | None = None
+    """For a partitioned table, the integer column its partitions are values of."""
+    partition_values: tuple[int, ...] = ()
+    """For a partitioned table, every partition value, in ascending order."""
+    partitioned: PartitionedEntry | None = field(default=None, repr=False, compare=False)
+    """For a partitioned table, the lakehouse's partitioned catalogue entry."""
 
     @classmethod
     def from_entry(cls, entry: TableEntry) -> DatasetVersion:
@@ -249,8 +279,31 @@ class DatasetVersion:
             entry=entry,
         )
 
+    @classmethod
+    def from_partitioned(cls, entry: PartitionedEntry) -> DatasetVersion:
+        """Describe one entry of a parsed partitioned catalogue (version 3)."""
+        whole = cls.from_entry(entry.source)
+        return cls(
+            dataset_id=whole.dataset_id,
+            version=whole.version,
+            artifact_sha256=entry.partition_set_sha256,
+            size_bytes=sum(shard.size_bytes for shard in entry.shards),
+            rows=whole.rows,
+            layer=whole.layer,
+            description=whole.description,
+            columns=whole.columns,
+            sources=whole.sources,
+            entry=entry.source,
+            partition_set=entry.partition_set_sha256,
+            partition_column=entry.partition_column,
+            partition_values=tuple(sorted({shard.value for shard in entry.shards})),
+            partitioned=entry,
+        )
+
     def describe(self) -> dict[str, object]:
         """Return the lakehouse's discovery record of the table, as JSON-ready data."""
+        if self.partitioned is not None:
+            return self.partitioned.describe()
         return self.entry.describe()
 
 
@@ -490,10 +543,97 @@ def _version(value: object, policy: Policy) -> str:
     return value
 
 
+def _partition_set(value: object, policy: Policy) -> str:
+    if not isinstance(value, str) or _SHA256.fullmatch(value) is None:
+        raise ResolutionError(
+            "A partition set is its full lowercase SHA-256 (64 hexadecimal digits), never a "
+            f"name or an abbreviation; got {shown(value)}.",
+            policy=policy,
+        )
+    return value
+
+
+def _partition_values(values: object) -> tuple[int, ...]:
+    """Return the selected partition values, each an integer named once, or raise."""
+    if isinstance(values, str | bytes) or not isinstance(values, Sequence):
+        raise TypeError("values is a sequence of partition values (integers), such as (2020,).")
+    selected = tuple(values)
+    if not all(type(value) is int for value in selected):
+        raise TypeError("Every partition value is an integer (not a bool or a string).")
+    if len(set(selected)) != len(selected):
+        raise ValueError("A partition value is selected once.")
+    return selected
+
+
 def _text_filter(value: object, name: str) -> str | None:
     if value is not None and (not isinstance(value, str) or not value):
         raise TypeError(f"{name} is a nonempty string or None.")
     return value
+
+
+def _record(
+    session: _Session,
+    dataset_id: str,
+    catalog_sha256: str,
+    artifact_sha256: str,
+    size_bytes: int,
+    cached: CachedEntry,
+) -> RetrievalMetadata:
+    """The metadata of one verified artifact: a table, or one shard of a partitioned table."""
+    from_cache = cached.from_cache
+    return RetrievalMetadata(
+        dataset_id=dataset_id,
+        catalog_sha256=catalog_sha256,
+        artifact_sha256=artifact_sha256,
+        size_bytes=size_bytes,
+        policy=session.policy,
+        provider_id=LOCAL_PROVIDER if from_cache else session.provider_id,
+        role=ROLE,
+        transport="cache" if from_cache else "archive",
+        from_cache=from_cache,
+        verified=True,
+        least_privilege=None if from_cache else session.least_privilege,
+    )
+
+
+def _check_budget(
+    session: _Session, artifacts: Sequence[tuple[str, int]], *, whole: str, unit: str
+) -> None:
+    """Refuse, before any is fetched, an artifact over the limit or a batch over the budget.
+
+    ``artifacts`` are ``(sha256, size_bytes)`` pairs; those already cached are not counted.
+    ``whole`` names the batch in errors ("The contract") and ``unit`` its artifacts ("table").
+    """
+    if session.location is None:
+        return
+    cache = session.cache
+    pending: dict[str, int] = {}
+    for sha256, size in artifacts:
+        path = cache.path(EntryKind.PARQUET, sha256)
+        if not (path.exists() or path.is_symlink()):
+            pending[sha256] = size
+    locations = session.locations(EntryKind.PARQUET)
+    limit = cache.config.max_artifact_bytes
+    for sha256, size in pending.items():
+        if size > limit:
+            raise PolicyRefused(
+                f"The parquet entry {sha256} is {size} bytes, over the cache's {limit}-byte "
+                f"limit for parquet entries; no {unit} was fetched.",
+                policy=session.policy,
+                locations=locations,
+            )
+    budget = cache.config.max_total_bytes
+    if budget is not None and pending:
+        used = cache.usage().size_bytes
+        needed = sum(pending.values())
+        if used + needed > budget:
+            raise PolicyRefused(
+                f"{whole} needs {needed} bytes for {len(pending)} {unit}s, which would take "
+                f"the cache from {used} to {used + needed} bytes, over its {budget}-byte "
+                f"budget; no {unit} was fetched. Cache.invalidate frees space.",
+                policy=session.policy,
+                locations=locations,
+            )
 
 
 class DataClient:
@@ -530,6 +670,7 @@ class DataClient:
         self._policy = require_supported(policy)
         self._require_least_privilege = require_least_privilege
         self._raw = RawFiles(cache, transport=raw_transport, policy=self._policy)
+        self._tables = Tables(self)
 
     @classmethod
     def from_env(
@@ -571,6 +712,11 @@ class DataClient:
     def raw(self) -> RawFiles:
         """Raw registry files and raw contracts, through the same cache and the raw transport."""
         return self._raw
+
+    @property
+    def tables(self) -> Tables:
+        """Partitioned tables, read through the same cache, archive and policy."""
+        return self._tables
 
     @property
     def archive(self) -> ArchiveLocation | None:
@@ -629,7 +775,7 @@ class DataClient:
             for identity in identities:
                 session.resolve(kind, identity, None)
 
-    def _discover(self, session: _Session, query: str | None) -> tuple[TableEntry, ...]:
+    def _discover(self, session: _Session, query: str | None) -> tuple[DatasetVersion, ...]:
         """The tables of every cached catalogue (after a sync under ``canonical``)."""
         if session.location is not None:
             self._sync(session)
@@ -640,9 +786,12 @@ class DataClient:
                     if _SHA256.fullmatch(path.stem):
                         # A corrupt catalogue fails closed, with the cache's error.
                         self._cache.lookup(kind, path.stem, policy=session.policy)
-        catalog = DataCatalog(self._cache.root(EntryKind.CATALOGUE_V2))
+        root = self._cache.root(EntryKind.CATALOGUE_V2)
+        catalog = DataCatalog(root)
+        partitioned = PartitionCatalog(root)
         try:
-            return catalog.list() if query is None else catalog.search(query)
+            whole = catalog.list() if query is None else catalog.search(query)
+            parts = partitioned.list() if query is None else partitioned.search(query)
         except (ValueError, OSError, RegistryError) as error:
             raise ResolutionError(
                 f"The cached catalogues could not be read ({type(error).__name__}); a "
@@ -651,15 +800,18 @@ class DataClient:
                 locations=(self._cache.location(EntryKind.CATALOGUE_V2),),
                 cause=error,
             ) from error
+        return (
+            *(DatasetVersion.from_entry(entry) for entry in whole),
+            *(DatasetVersion.from_partitioned(entry) for entry in parts),
+        )
 
     @staticmethod
     def _select(
-        entries: tuple[TableEntry, ...],
+        found: tuple[DatasetVersion, ...],
         layer: str | None,
         source: str | None,
         column: str | None,
     ) -> tuple[DatasetVersion, ...]:
-        found = (DatasetVersion.from_entry(entry) for entry in entries)
         return tuple(
             item
             for item in found
@@ -680,8 +832,9 @@ class DataClient:
 
         Under ``offline`` (or without an archive), the catalogues in the cache; under
         ``canonical`` with an archive, every catalogue it lists, each verified into the cache
-        first. In the lakehouse's order: the v1 catalogues, then the v2 ones, each by
-        identity, and each catalogue's tables in its own order; never by date.
+        first. In the lakehouse's order: the v1 catalogues, then the v2 ones, then the
+        partitioned v3 ones, each by identity, and each catalogue's tables in its own order;
+        never by date.
         """
         filters = [
             _text_filter(value, name)
@@ -695,9 +848,10 @@ class DataClient:
     ) -> tuple[DatasetVersion, ...]:
         """The tables whose description contains every word of ``query`` (without case).
 
-        ``query`` is matched as the lakehouse's ``DataCatalog.search`` matches it: against the
-        table's whole discovery record (IDs, descriptions, columns, sources). ``filters`` are
-        :meth:`list`'s ``layer``, ``source`` and ``column``.
+        ``query`` is matched as the lakehouse's ``DataCatalog.search`` (and, for partitioned
+        tables, ``PartitionCatalog.search``) matches it: against the table's whole discovery
+        record (IDs, descriptions, columns, sources). ``filters`` are :meth:`list`'s ``layer``,
+        ``source`` and ``column``.
         """
         if not isinstance(query, str) or not query.strip():
             raise ValueError("A search query is a nonempty string.")
@@ -715,8 +869,9 @@ class DataClient:
     ) -> tuple[DatasetVersion, ...]:
         """Every version of one table, in the order of their catalogue identities.
 
-        There is no "latest": choose a version and pin its ``version``. A dataset with no
-        version is an empty tuple.
+        As in :meth:`list`, the v1 and v2 versions come first, then the partitioned ones (whose
+        ``partition_set`` is set), each by identity. There is no "latest": choose a version and
+        pin its ``version``. A dataset with no version is an empty tuple.
         """
         session = self._session(policy)
         _dataset(dataset, session.policy)
@@ -732,6 +887,14 @@ class DataClient:
         """The table's entry in the catalogue ``version``, read verified."""
         generic = dataset not in registry.definitions()
         kind = EntryKind.CATALOGUE_V2 if generic else EntryKind.CATALOGUE_V1
+        partitioned = self._cache.path(EntryKind.CATALOGUE_V3, version)
+        if partitioned.exists() or partitioned.is_symlink():
+            raise ResolutionError(
+                f"The catalogue {version} is a partitioned (version 3) catalogue: its tables are "
+                "read with tables.partitions. Nothing was fetched.",
+                policy=session.policy,
+                locations=(self._cache.location(EntryKind.CATALOGUE_V3),),
+            )
         cached = session.resolve(kind, version, None)
         payload = _verified_bytes(session, kind, cached.path, version, None)
         try:
@@ -773,19 +936,13 @@ class DataClient:
 
     @staticmethod
     def _metadata(session: _Session, entry: TableEntry, cached: CachedEntry) -> RetrievalMetadata:
-        from_cache = cached.from_cache
-        return RetrievalMetadata(
-            dataset_id=entry.definition.dataset_id,
-            catalog_sha256=entry.catalog_sha256,
-            artifact_sha256=entry.parquet_sha256,
-            size_bytes=entry.size_bytes,
-            policy=session.policy,
-            provider_id=LOCAL_PROVIDER if from_cache else session.provider_id,
-            role=ROLE,
-            transport="cache" if from_cache else "archive",
-            from_cache=from_cache,
-            verified=True,
-            least_privilege=None if from_cache else session.least_privilege,
+        return _record(
+            session,
+            entry.definition.dataset_id,
+            entry.catalog_sha256,
+            entry.parquet_sha256,
+            entry.size_bytes,
+            cached,
         )
 
     def _table(
@@ -886,38 +1043,6 @@ class DataClient:
             outputs.iter_batches(payload, selected, size), self._metadata(session, entry, cached)
         )
 
-    def _check_budget(self, session: _Session, entries: Sequence[TableEntry]) -> None:
-        """Refuse, before any table is fetched, a table over the limit or a batch over budget."""
-        if session.location is None:
-            return
-        pending: dict[str, int] = {}
-        for entry in entries:
-            path = self._cache.path(EntryKind.PARQUET, entry.parquet_sha256)
-            if not (path.exists() or path.is_symlink()):
-                pending[entry.parquet_sha256] = entry.size_bytes
-        locations = session.locations(EntryKind.PARQUET)
-        limit = self._cache.config.max_artifact_bytes
-        for sha256, size in pending.items():
-            if size > limit:
-                raise PolicyRefused(
-                    f"The parquet entry {sha256} is {size} bytes, over the cache's {limit}-byte "
-                    "limit for parquet entries; no table was fetched.",
-                    policy=session.policy,
-                    locations=locations,
-                )
-        budget = self._cache.config.max_total_bytes
-        if budget is not None and pending:
-            used = self._cache.usage().size_bytes
-            needed = sum(pending.values())
-            if used + needed > budget:
-                raise PolicyRefused(
-                    f"The contract needs {needed} bytes for {len(pending)} tables, which would "
-                    f"take the cache from {used} to {used + needed} bytes, over its "
-                    f"{budget}-byte budget; no table was fetched. Cache.invalidate frees space.",
-                    policy=session.policy,
-                    locations=locations,
-                )
-
     def resolve_contract(
         self, path: Path, *, policy: Policy | str | None = None
     ) -> Retrieved[dict[str, object]]:
@@ -959,7 +1084,12 @@ class DataClient:
                 )
             self._check_columns(session, entry, pin.columns)
             entries.append(entry)
-        self._check_budget(session, entries)
+        _check_budget(
+            session,
+            [(entry.parquet_sha256, entry.size_bytes) for entry in entries],
+            whole="The contract",
+            unit="table",
+        )
         records: list[RetrievalMetadata] = []
         for entry in entries:
             cached = session.resolve(EntryKind.PARQUET, entry.parquet_sha256, entry.size_bytes)
@@ -976,3 +1106,214 @@ class DataClient:
                 cause=error,
             ) from error
         return Retrieved(report, tuple(records))
+
+
+class Tables:
+    """Partitioned tables: selected partitions of one pinned table, verified, as one Arrow table.
+
+    The lakehouse archives a partitioned table as a version 3 catalogue
+    (``catalog/v3/<sha256>.json``) that lists, for each table, an integer partition column and
+    its shards (``parquet/v1/<sha256>.parquet``), each holding the rows of one partition value,
+    and a partition set: the SHA-256 of that shard inventory. A read names the table, the
+    catalogue (``version``) and the partition set, both full SHA-256s, and the partition values
+    it wants; only their shards are read.
+
+    Every read follows the client's rules (see :mod:`~data_platform_access.client`): one policy
+    per call; under ``canonical`` the cache, then the client's one archive, opened only on a
+    miss, at most once per call, and nothing else after a failure; under ``offline`` the cache
+    alone, with no archive constructed. Made by :class:`DataClient`, as ``client.tables``.
+    """
+
+    def __init__(self, client: DataClient) -> None:
+        if not isinstance(client, DataClient):
+            raise TypeError("Tables reads through a DataClient.")
+        self._client = client
+
+    @property
+    def client(self) -> DataClient:
+        """The client whose cache, archive, policy and least-privilege setting are used."""
+        return self._client
+
+    def _entry(
+        self, session: _Session, dataset: str, version: str, partition_set: str
+    ) -> PartitionedEntry:
+        """The table's entry in the partitioned catalogue ``version``, read verified.
+
+        The lakehouse's parser checks the catalogue's identity, every table's partition set
+        against its shard inventory and the shards' order; the pin's partition set is then
+        compared with the table's.
+        """
+        kind = EntryKind.CATALOGUE_V3
+        cached = session.resolve(kind, version, None)
+        payload = _verified_bytes(session, kind, cached.path, version, None)
+        try:
+            entries = parse_partitioned(payload, version)
+        except (ValueError, RegistryError) as error:
+            raise ResolutionError(
+                f"The catalogue {version} is not a partitioned catalogue the lakehouse reads "
+                f"({type(error).__name__}).",
+                policy=session.policy,
+                locations=session.locations(kind),
+                cause=error,
+            ) from error
+        matching = [entry for entry in entries if entry.source.definition.dataset_id == dataset]
+        if len(matching) != 1:
+            raise ResolutionError(
+                f"The partitioned catalogue {version} holds no table {dataset}; another version "
+                "is never tried.",
+                policy=session.policy,
+                locations=session.locations(kind),
+            )
+        entry = matching[0]
+        if entry.partition_set_sha256 != partition_set:
+            raise ResolutionError(
+                f"The table {dataset} at {version} has the partition set "
+                f"{entry.partition_set_sha256}, not {partition_set}: the pin disagrees with its "
+                "catalogue, and no other partition set is tried. No shard was fetched.",
+                policy=session.policy,
+                locations=session.locations(kind),
+            )
+        return entry
+
+    @staticmethod
+    def _shards(
+        session: _Session, entry: PartitionedEntry, values: tuple[int, ...]
+    ) -> tuple[Shard, ...]:
+        """The shards of the selected values (all of them for none), in the catalogue's order."""
+        known = {shard.value for shard in entry.shards}
+        unknown = [value for value in values if value not in known]
+        if unknown:
+            raise ResolutionError(
+                f"The table {entry.source.definition.dataset_id} at "
+                f"{entry.source.catalog_sha256} has no partition {entry.partition_column} = "
+                f"{unknown[0]}; nothing was fetched.",
+                policy=session.policy,
+                locations=session.locations(EntryKind.PARQUET),
+            )
+        return tuple(shard for shard in entry.shards if not values or shard.value in values)
+
+    def _recheck(
+        self,
+        session: _Session,
+        entry: PartitionedEntry,
+        values: tuple[int, ...],
+        shards: tuple[Shard, ...],
+    ) -> None:
+        """Run the lakehouse's selection offline over the verified cache.
+
+        ``PartitionCatalog.load`` is given no store: it reads nothing but the cache, checks the
+        pin and the values again, and re-verifies every selected shard. Its files must be the
+        shards selected here.
+        """
+        cache = self._client.cache
+        source = entry.source
+        try:
+            report = PartitionCatalog(cache.root(EntryKind.PARQUET)).load(
+                source.definition.dataset_id,
+                source.catalog_sha256,
+                entry.partition_set_sha256,
+                values=values,
+            )
+        except (ValueError, OSError, RegistryError) as error:
+            raise ResolutionError(
+                f"The verified shards could not be resolved from the cache "
+                f"({type(error).__name__}); the cache changed while the partitions were read.",
+                policy=session.policy,
+                locations=(cache.location(EntryKind.PARQUET),),
+                cause=error,
+            ) from error
+        files = report.get("files")
+        expected = [
+            {**shard.describe(), "path": str(cache.path(EntryKind.PARQUET, shard.sha256))}
+            for shard in shards
+        ]
+        if files != expected:
+            raise ResolutionError(
+                "The lakehouse selected other shards than the catalogue names for these values; "
+                "nothing is returned.",
+                policy=session.policy,
+                locations=(cache.location(EntryKind.PARQUET),),
+            )
+
+    def partitions(
+        self,
+        dataset: str,
+        *,
+        version: str,
+        partition_set: str,
+        values: Sequence[int] = (),
+        output: Output = "arrow",
+        policy: Policy | str | None = None,
+    ) -> Retrieved[Any]:
+        """Read the selected partitions of one partitioned table, verified, as ``output``.
+
+        ``version`` is the partitioned catalogue's full SHA-256 and ``partition_set`` the
+        table's partition set's, both as discovery shows them (``DatasetVersion.version`` and
+        ``DatasetVersion.partition_set``). ``values`` are the partition values to read, each
+        once; none reads every partition. Only the selected values' shards are read.
+
+        Before anything is read: the arguments and the output's extra. Before any shard is
+        fetched: the catalogue is read verified and parsed by the lakehouse (its identity, the
+        partition set's identity over its shards), the pinned partition set is compared with
+        the table's and every value with its partitions (an unknown one fails, and nothing else
+        is tried), and the sizes of the shards to fetch are checked against the cache's limit
+        and budget together. Then every selected shard is verified into the cache, the
+        lakehouse's ``PartitionCatalog.load`` checks the selection again offline over the
+        cache, and the shards' bytes, hashed once more as they are read, are concatenated into
+        one Arrow table in the catalogue's order (by partition value, then part), whatever the
+        order of ``values``.
+
+        ``output`` is ``arrow``, ``batches``, ``records``, ``pandas`` or ``polars``; ``path``
+        is a :class:`~data_platform_access.outputs.SelectionError`, as the shards are several
+        files. The metadata is one record per shard read, in the same order.
+        """
+        session = self._client._session(policy)
+        _dataset(dataset, session.policy)
+        _version(version, session.policy)
+        _partition_set(partition_set, session.policy)
+        selected = _partition_values(values)
+        chosen = outputs.check_output(output)
+        if chosen == "path":
+            raise SelectionError(
+                "The path output is one verified file, and partitions are read from several "
+                "shards: ask for arrow, batches, records, pandas or polars. Nothing was read."
+            )
+        outputs.require(chosen)
+        entry = self._entry(session, dataset, version, partition_set)
+        shards = self._shards(session, entry, selected)
+        _check_budget(
+            session,
+            [(shard.sha256, shard.size_bytes) for shard in shards],
+            whole="The selection",
+            unit="shard",
+        )
+        records: list[RetrievalMetadata] = []
+        for shard in shards:
+            # The cache checks each shard's pinned size against its limits again, then fetches.
+            cached = session.resolve(EntryKind.PARQUET, shard.sha256, shard.size_bytes)
+            records.append(
+                _record(session, dataset, version, shard.sha256, shard.size_bytes, cached)
+            )
+        self._recheck(session, entry, selected, shards)
+        cache = self._client.cache
+        payloads = [
+            _verified_bytes(
+                session,
+                EntryKind.PARQUET,
+                cache.path(EntryKind.PARQUET, shard.sha256),
+                shard.sha256,
+                shard.size_bytes,
+            )
+            for shard in shards
+        ]
+        try:
+            table = outputs.read_shards(payloads)
+        except Exception as error:
+            raise ResolutionError(
+                f"The verified shards of {dataset} at {version} could not be read as one "
+                f"Parquet table ({type(error).__name__}).",
+                policy=session.policy,
+                locations=(cache.location(EntryKind.PARQUET),),
+                cause=error,
+            ) from error
+        return Retrieved(outputs.convert(table, chosen), tuple(records))

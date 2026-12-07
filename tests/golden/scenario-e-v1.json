@@ -1,0 +1,134 @@
+[
+  {
+    "step": "step 2: 2020 and 2022, canonical, empty cache",
+    "metadata": [
+      {
+        "schema_version": 1,
+        "dataset_id": "example.measurements",
+        "catalog_sha256": "<catalogue>",
+        "artifact_sha256": "<2020 shard>",
+        "size_bytes": "<2020 shard size>",
+        "policy": "canonical",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "archive",
+        "from_cache": false,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example.measurements",
+        "catalog_sha256": "<catalogue>",
+        "artifact_sha256": "<2022 shard>",
+        "size_bytes": "<2022 shard size>",
+        "policy": "canonical",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "archive",
+        "from_cache": false,
+        "verified": true,
+        "least_privilege": null
+      }
+    ]
+  },
+  {
+    "step": "step 3: 2020 and 2022, canonical, cached",
+    "metadata": [
+      {
+        "schema_version": 1,
+        "dataset_id": "example.measurements",
+        "catalog_sha256": "<catalogue>",
+        "artifact_sha256": "<2020 shard>",
+        "size_bytes": "<2020 shard size>",
+        "policy": "canonical",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example.measurements",
+        "catalog_sha256": "<catalogue>",
+        "artifact_sha256": "<2022 shard>",
+        "size_bytes": "<2022 shard size>",
+        "policy": "canonical",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      }
+    ]
+  },
+  {
+    "step": "step 4: 2020 and 2022, offline",
+    "metadata": [
+      {
+        "schema_version": 1,
+        "dataset_id": "example.measurements",
+        "catalog_sha256": "<catalogue>",
+        "artifact_sha256": "<2020 shard>",
+        "size_bytes": "<2020 shard size>",
+        "policy": "offline",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example.measurements",
+        "catalog_sha256": "<catalogue>",
+        "artifact_sha256": "<2022 shard>",
+        "size_bytes": "<2022 shard size>",
+        "policy": "offline",
+        "provider_id": "local",
+        "role": "canonical",
+        "transport": "cache",
+        "from_cache": true,
+        "verified": true,
+        "least_privilege": null
+      }
+    ]
+  },
+  {
+    "step": "r2, read-only pair: 2020 and 2022, canonical, empty cache",
+    "metadata": [
+      {
+        "schema_version": 1,
+        "dataset_id": "example.measurements",
+        "catalog_sha256": "<catalogue>",
+        "artifact_sha256": "<2020 shard>",
+        "size_bytes": "<2020 shard size>",
+        "policy": "canonical",
+        "provider_id": "cloudflare-r2",
+        "role": "canonical",
+        "transport": "archive",
+        "from_cache": false,
+        "verified": true,
+        "least_privilege": true
+      },
+      {
+        "schema_version": 1,
+        "dataset_id": "example.measurements",
+        "catalog_sha256": "<catalogue>",
+        "artifact_sha256": "<2022 shard>",
+        "size_bytes": "<2022 shard size>",
+        "policy": "canonical",
+        "provider_id": "cloudflare-r2",
+        "role": "canonical",
+        "transport": "archive",
+        "from_cache": false,
+        "verified": true,
+        "least_privilege": true
+      }
+    ]
+  }
+]

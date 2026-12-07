@@ -23,9 +23,9 @@ Parts of the code are being extracted from
 [`data-platform-lab`](https://github.com/DiogoRibeiro7/data-platform-lab) without its Git history,
 one pull request per area ([below](#modules)); [PROVENANCE.md](PROVENANCE.md) lists the source
 commit, the original path of every file and what changed. The cache, the policies, results
-and errors (A1), the registry transport (A2), the contracts (A3), the client (A4) and the
-raw-file facade (A5) are here; the subsections still marked "Planned" have not arrived. Its
-design and the migration it belongs to are described in the
+and errors (A1), the registry transport (A2), the contracts (A3), the client (A4), the
+raw-file facade (A5) and partitioned tables (A6) are here; the subsections still marked
+"Planned" have not arrived. Its design and the migration it belongs to are described in the
 [data-platform-lab architecture records](https://github.com/DiogoRibeiro7/data-platform-lab/tree/main/docs/architecture),
 the retrieval policies and the cache in
 [ADR 0006](https://github.com/DiogoRibeiro7/data-platform-lab/blob/main/docs/architecture/adr/0006-retrieval-policies-and-cache.md).
@@ -51,17 +51,16 @@ fails on any import outside these rules, including imports inside functions, und
 `TYPE_CHECKING` and through `importlib`. The package holds no deployment data: no account,
 project, bucket or host names.
 
-The lakehouse is a dependency since A3, pinned by the full SHA of a commit on its `main` branch
-(`73645f40c92f6ac052813acc1686a0168b28322c`, since A4, for its generic v2 archive) until it
-has a release tag, without any of its extras. That commit requires the same core and
-connectors tags as this package, which [`tests/test_package.py`](tests/test_package.py)
-checks.
+The lakehouse is a dependency since A3, pinned by its Git tag `v0.1.0` since A6 (before it was
+tagged, by the full SHA of a commit on its `main` branch), without any of its extras. That tag
+requires the same core and connectors tags as this package, which
+[`tests/test_package.py`](tests/test_package.py) checks.
 
 ## Extras
 
 | Extra | Installs | Used for |
 |---|---|---|
-| (none) | `data-platform-core` v0.2.0, `data-platform-connectors` v0.1.0 with its `s3` extra (boto3), `data-platform-lakehouse` at a pinned commit (no extra), `DataExcept` 1.2.0, `pyarrow` >=17.0.0 (locked at 26.0.1) | every module imports; results as Arrow tables, record batches, Python records or files |
+| (none) | `data-platform-core` v0.2.0, `data-platform-connectors` v0.1.0 with its `s3` extra (boto3), `data-platform-lakehouse` v0.1.0 (no extra), `DataExcept` 1.2.0, `pyarrow` >=17.0.0 (locked at 26.0.1) | every module imports; results as Arrow tables, record batches, Python records or files |
 | `pandas` | `pandas` >=2.2,<4.0 | results as pandas DataFrames |
 | `polars` | `polars` >=1.0,<3.0 | results as polars DataFrames |
 
@@ -255,9 +254,9 @@ table, metadata = result.value, result.metadata
   `DataClient.from_env(environ=None, *, policy=None, raw_transport=None)`;
 - `list(*, layer=None, source=None, column=None, policy=None)`,
   `search(query, *, policy=None, **filters)` and `versions(dataset, *, policy=None)`, each a
-  `tuple[DatasetVersion, ...]` in the lakehouse's order (v1 catalogues, then v2, each by
-  identity, never by date); `search` matches every word of the query as the lakehouse's
-  `DataCatalog.search` does;
+  `tuple[DatasetVersion, ...]` in the lakehouse's order (v1 catalogues, then v2, then the
+  partitioned v3 ones of A6, each by identity, never by date); `search` matches every word of
+  the query as the lakehouse's `DataCatalog.search` does;
 - `describe(dataset, *, version, policy=None) -> dict[str, object]`, the lakehouse's
   `TableEntry.describe()` record, for which only the catalogue is read;
 - `load(dataset, *, version, columns=(), filters=(), output="arrow", policy=None) -> Retrieved[Any]`,
@@ -271,7 +270,7 @@ table, metadata = result.value, result.metadata
   the same cache, with `raw_transport` and the client's policy), `archive`, `policy` and
   `require_least_privilege`.
 
-There is no `tables` attribute yet: `Tables.partitions` arrives with A6.
+`tables` is A6's `Tables`, for partitioned tables (below).
 
 **Configuration.** `DataClient.from_env` reads these variables and no others; empty values count
 as unset, and a missing or invalid one raises data-platform-core's `ConfigurationError`, which
@@ -426,8 +425,86 @@ Medium-Blog code, workflow or data is used.
 
 ### A6: partitions
 
-Planned: selected partitions of a partitioned table, with the partition-set and shard identities
-verified.
+Selected partitions of a partitioned table, verified, as one Arrow table. The lakehouse archives
+a partitioned table in a version 3 catalogue (`catalog/v3/<sha256>.json`): an integer partition
+column, the table's Parquet shards (`parquet/v1/<sha256>.parquet`, one or more per partition
+value, by row count and size) and its partition set, the SHA-256 of that shard inventory. A read
+pins the catalogue and the partition set, and only the selected values' shards are read, through
+the lakehouse's own `archive.partitioned` code.
+
+| Module | Contents | Extra |
+|---|---|---|
+| `data_platform_access.client` | `Tables`, as `DataClient.tables`, with `partitions(dataset, *, version, partition_set, values=(), output="arrow", policy=None) -> Retrieved[Any]`; `DatasetVersion` gains `partition_set`, `partition_column`, `partition_values` and `partitioned` (the lakehouse's `PartitionedEntry`), set for a partitioned table, and `DatasetVersion.from_partitioned` | none |
+| `data_platform_access.outputs` | `read_shards`, verified shards of one table read as one Arrow table in the given order; `SelectionError` also refuses the `path` output for several shards | none |
+
+```python
+from data_platform_access.client import DataClient
+
+client = DataClient.from_env()
+(pinned,) = [item for item in client.versions("example.measurements") if item.partition_set]
+result = client.tables.partitions(
+    "example.measurements",
+    version=pinned.version,
+    partition_set=pinned.partition_set,
+    values=[2020, 2022],
+)
+table, metadata = result.value, result.records  # one record per shard read
+```
+
+**Discovery.** `list`, `search` and `versions` show partitioned tables after the v1 and v2 ones,
+through the lakehouse's `PartitionCatalog` over the verified cache: under `canonical` with an
+archive, `catalog/v3/` is listed and every catalogue there verified into the cache, as `catalog/v1/`
+and `catalog/v2/` are. A partitioned `DatasetVersion` has `partition_set` (the value
+`partitions` takes), `partition_column` and `partition_values`; its `artifact_sha256` is the
+partition set, its `size_bytes` the size of all its shards, and `describe()` the lakehouse's
+`PartitionedEntry.describe()` record. `load`, `stream` and `describe` refuse a version whose
+catalogue is cached as a partitioned one, and name `tables.partitions`, before anything is read.
+
+**What it guarantees**, each tested in [`tests/test_partitions.py`](tests/test_partitions.py), on
+the client's rules (A4):
+
+- **One location, no fallback.** `offline` reads the cache only and never constructs an archive
+  store; a miss (the catalogue or a shard) is `NotInCache`. `canonical` reads the cache, then
+  the client's one archive, opened only on a miss, at most once per call. Every other policy is
+  `PolicyNotSupported`, even when everything is cached. After a failure (a missing shard, an R2
+  service error) the call fails and nothing else is tried.
+- **No substitution.** `version` and `partition_set` are full lowercase SHA-256s, checked
+  before anything is read. The catalogue is read verified and parsed by the lakehouse's
+  `parse_partitioned`, which checks its identity and every table's partition set against its
+  shard inventory. A pinned partition set that is not the table's, a value with no partition, or
+  a catalogue without the table fails before any shard is fetched, and nothing else is tried.
+- **Every read verified.** Each selected shard goes through A1's cache (its declared length and
+  SHA-256 checked before it is linked into place), so a shard changed in the archive is never
+  cached or returned. Then the lakehouse's `PartitionCatalog.load` runs over the cache with no
+  store, checks the pin and the values again and re-verifies every selected shard, and the
+  bytes the result is built from are hashed once more as they are read. A corrupt cached
+  catalogue or shard fails closed until `cache.invalidate` removes it.
+- **Limits before any fetch.** Each selected shard against the cache's Parquet limit, and the
+  shards to fetch together against its budget, before the first shard is requested; cached
+  shards are not counted again.
+- **Arguments first.** `values` is a sequence of distinct integers (not a string, a set or a
+  bool); the `path` output is a `SelectionError`, as the shards are several files; a missing
+  pandas or polars extra is a `DependencyError`. Each is refused before anything is read.
+- **Order and evidence.** The shards are concatenated in the catalogue's order (by partition
+  value, then part), whatever the order of `values`; no values reads every partition. The
+  metadata is a tuple of `RetrievalMetadata`, one per shard read in that order, with the
+  catalogue as `catalog_sha256` and the shard as `artifact_sha256`, and `least_privilege` as for
+  `load`.
+
+**Scenario E** ([`tests/acceptance/test_scenario_e.py`](tests/acceptance/test_scenario_e.py)): a
+synthetic example table of six rows with an integer partition column (`year`, three values),
+curated, cut into shards and published as a v3 catalogue into a local archive by the lakehouse's
+own code (DuckDB, a development dependency only); then, with the network guard allowing nothing:
+`canonical` from an empty cache discovers the table and its partition set and reads 2020 and
+2022, with one archive read per selected shard and none for 2021; again, every read is a cache
+hit and no store is constructed; `offline` reads the same partitions from the cache alone, and
+2021 is `NotInCache` with no store constructed; a shard changed in the archive fails
+verification, is neither cached nor returned, and nothing else is tried; a wrong version, an
+unknown partition set and an unknown value each fail before any shard is fetched. The same read
+runs from the R2 archive, through connectors' `S3BlobStore` and the `curated-read` role against
+an in-memory S3 client: one bounded GET per selected shard. The metadata of each step is frozen
+in [`tests/golden/scenario-e-v1.json`](tests/golden/scenario-e-v1.json), with the SHA-256s and
+sizes DuckDB produced replaced by names.
 
 ### A7: placements, targets and router
 
