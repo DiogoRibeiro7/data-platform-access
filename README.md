@@ -83,11 +83,31 @@ Planned.
 
 ### A2: registry transport
 
-Planned.
-
 | Module | Contents | Extra |
 |---|---|---|
-| `data_platform_access.transports.registry` | the public registry at a pinned commit as a raw-file transport; only pinned URLs, redirects refused | none |
+| `data_platform_access.transports.registry` | the public registry `DiogoRibeiro7/data` at pinned commits as a raw-file transport: `RegistryLocation`, `RegistryFile`, `RegistryTransport`, `registry_opener`, `registry_downloads` and the errors `RegistryRefused`, `RegistryUnavailable` and `RegistryVerificationError` | none |
+
+A `RegistryLocation` is a file of the registry at a full 40-character commit, under
+`datasets/<id>/`; `RegistryLocation.from_url` accepts only
+`https://raw.githubusercontent.com/DiogoRibeiro7/data/<commit>/datasets/<id>/...`, exactly so
+spelled, and refuses any other scheme, host, port, owner, repository or ref (a branch, a tag,
+a short SHA), a `..` or otherwise unsafe path segment, a query string and a fragment, without
+repeating the refused URL. A `RegistryFile` adds the SHA-256 and the size the bytes must have.
+
+`RegistryTransport(files)` reads only the selected files. Its `open_reader(key)`, keyed by
+`sha256/<digest>` like the raw mirrors, makes one `GET` of the file's canonical URL with the
+User-Agent `data-platform-access`, refuses a redirect instead of following it, reads at most one
+byte past the pinned size, and compares the SHA-256 with the pin before it yields the bytes.
+A size limit (`max_bytes`) is checked before any request. Connection failures, timeouts and
+HTTP 429 and 5xx answers are retried against the same URL, four attempts at most; nothing else
+is retried and no other location is tried. The opener is injectable, so tests use no network.
+`registry_downloads(report)` counts the files a raw-contract materialisation report says came
+from the registry.
+
+The transport replaces the public-registry transport of the Medium-Blog research repository and
+behaves like it; see [PROVENANCE.md](PROVENANCE.md#a2-registry-transport) for what differs.
+The tests' network guard (`tests/support/network_guard.py`) blocks every socket connection
+except to an allow-list of host names.
 
 ### A3: contracts
 

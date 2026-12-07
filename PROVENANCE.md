@@ -78,15 +78,28 @@ caches are reused without a download.
 
 ## A2: registry transport
 
-Adapted from the Medium-Blog research repository rather than the lab. Before any code is copied,
-its licence has to be settled: that repository's `LICENSE` is the Apache License 2.0 (GitHub's
-licence detection, checked on 2026-12-07), while this package is MIT, so a copied file keeps
-Apache-2.0 terms and notices unless the copyright holder relicenses it.
+New code. The transport replaces the public-registry transport of the Medium-Blog research
+repository and behaves like it, but none of that repository's code, comments or docstrings is
+copied: its `LICENSE` is the Apache License 2.0 (GitHub's licence detection, checked on
+2026-12-07) while this package is MIT, and the copyright holder has not yet decided whether its
+code may be reused here. Medium-Blog's behaviour was frozen by value instead, by running its
+functions on shared cases. The URL and path checks adapt the lab's (MIT, like this repository).
 
-| File here | Original path (Medium-Blog, commit chosen by A2) | Treatment |
+- Medium-Blog commit: `df3517ccc278588d742f2944983417a479074414` (`main`, "Rebuild the Projects
+  list in README.md", 2026-12-06), run with the lab's `research/raw.py` and
+  `research/raw_contracts.py` at the source commit above (identical at `1312d5f`, the lab commit
+  Medium-Blog's workflows pin).
+- Paths in the second column are Medium-Blog's (`MB:`) or the source repository's.
+
+| File here | Original path | Treatment |
 |---|---|---|
-| `src/data_platform_access/transports/registry.py` | `scripts/research_data.py` (the public-registry transport) | planned |
-| tests | `scripts/research_data_tests/test_research_data.py` | planned |
+| `src/data_platform_access/transports/registry.py` | `MB:scripts/research_data.py` (lines 39, 91-165, 206-211) | new; behaviour matches Medium-Blog `scripts/research_data.py` at `df3517c`; no code copied (licence decision pending). The same URL for each pinned file (`quote(path, safe="/")` after the commit), the first location kept for bytes selected twice and two sizes for one digest refused, one `GET` with `Accept-Encoding: identity`, redirects refused, retries of the same URL only for 429, 5xx and connection failures (four attempts, waiting 1, 2 and 4 seconds), the `registry_downloads` arithmetic. Differences: the User-Agent `"Medium-Blog reproducibility"` became `data-platform-access`; the timeout is 60 seconds per connection or read, not 300; the transport reads at most one byte past the pinned size and verifies the size and SHA-256 itself before it hands the bytes on (Medium-Blog leaves that to the lab's resolver); a status other than 200 or a final URL other than the pinned one fails as before, and so do a `Content-Length` that disagrees with the pin, an unreadable one, and a content encoding; errors carry no underlying exception; `registry_downloads` checks its counts |
+| `src/data_platform_access/transports/registry.py` | `python/src/data_platform_lab/research/raw_contracts.py` (lines 16-18, 34-52, 115-126) | adapted: the registry name and the commit and dataset patterns (lines 16-18) are the lab's; the URL conditions of `read_raw_contract` (lines 115-126) and the segment rules of `_relative` (lines 34-52) are rewritten as `RegistryLocation` and `_unsafe_segment`, with the same rules for paths and these stricter ones for URLs: the exact spelling `https://raw.githubusercontent.com/DiogoRibeiro7/data/` (no uppercase scheme, no leading whitespace), no `?` or `#` at all (the lab allows an empty query or fragment), no tab or line feed (the lab's URL parser drops them), and the owner, repository and commit read as spelled, not percent-decoded |
+| `tests/test_transports_registry.py` | - | new: locations (canonical URLs, decoding, every refused URL form, refusals that do not repeat the input), selected files, reads (request, User-Agent, verified bytes, the raw-mirror shape, empty and spooled files, unselected keys, the size limit before any request, conflicting pins, one location per digest), redirects (raised and returned, through urllib's own opener with a stand-in HTTPS handler, and the default opener reaching only the registry host under the network guard), size and digest (one byte past the pin at most, announced lengths, short bodies, tampered bytes never handed on, encodings, statuses), the bounded retry, settings and the download arithmetic; every test runs with sockets blocked |
+| `tests/test_medium_blog_compatibility_registry.py` | `MB:scripts/research_data_tests/test_research_data.py` (line 45, `test_shared_cache_and_explicit_public_transport`) | new; behaviour matches Medium-Blog `scripts/research_data.py` at `df3517c`; no code copied (licence decision pending). The shared case code in the file (URLs for 13 paths, 6 selections, 18 sequences of answers, 9 materialisations of workspaces and caches in different states, against the registry, the cache only and the mirror) was run against Medium-Blog's module on Python 3.11, 3.12, 3.13 and 3.14, which agreed, and its results are frozen: the URL of each file, the locations kept, the requests, waits and results of each read, the report counts, `registry_downloads` and the files requested from the registry. Medium-Blog's test at line 45 checks the transport's request URL and one download through its cache; the cache half belongs to A1 and A5 |
+| `tests/test_lab_compatibility_registry.py` | - | new: the shared case code in the file (73 URLs as the file of a canonical contract read by `read_raw_contract`, 49 paths given to `_relative`) was run against the lab at the source commit on Python 3.11, 3.12, 3.13 and 3.14, which agreed, and its results are frozen. Every path is judged as the lab judges it; every URL the lab refuses is refused, every URL both accept gives the same repository path, and the URLs only the lab accepts are listed with the reason |
+| `tests/support/__init__.py`, `tests/support/network_guard.py` | - | new: `network_guard(allowed_hosts)`, a context manager, and the `no_network` fixture: name resolution and `connect`, `connect_ex` and `sendto` on any socket are refused with `NetworkBlocked` (not an `OSError`) unless the host name is allowed or an allowed name resolved to the address |
+| `tests/test_network_guard.py` | - | new: blocked resolution, connections and datagrams, urllib and `http.client` blocked loudly, the fixture, allowed addresses and names reaching a loopback listener (and an allowed name's address only once it was resolved), restoration after an error, nesting and the allow-list's form |
 
 ## A3: contracts
 
