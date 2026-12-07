@@ -77,7 +77,7 @@ its pull request may refine them.
 
 The retrieval policies, the verified cache, the metadata every result carries, and the errors.
 There is no network code here: a cache miss is read through a `Fetcher` the caller supplies,
-which the client and the raw facade will build.
+which the client and the raw facade build.
 
 | Module | Contents | Extra |
 |---|---|---|
@@ -520,10 +520,9 @@ Planned.
 
 Releases are annotated Git tags `vX.Y.Z` on `main`; there is no PyPI release
 ([ADR 0002](https://github.com/DiogoRibeiro7/data-platform-lab/blob/main/docs/architecture/adr/0002-package-distribution.md)).
-No version is tagged yet. Depend on a tag once there is one, and your lockfile records the
-resolved commit. The package depends on the other platform packages by Git tag as well, so
-installing it needs Git and access to GitHub, and a project that also depends on one of them must
-pin the same tag.
+Depend on a tag, and your lockfile records the resolved commit. The package depends on the other
+platform packages by Git tag as well, so installing it needs Git and access to GitHub, and a
+project that also depends on one of them must pin the same tag.
 
 Poetry:
 
