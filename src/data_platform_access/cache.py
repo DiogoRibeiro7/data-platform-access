@@ -449,11 +449,16 @@ class Cache:
         return f"cache {self.root(kind)}"
 
     def path(self, kind: EntryKind | str, sha256: str) -> Path:
-        """Return where the entry ``sha256`` of ``kind`` lives, whether or not it exists."""
+        """Return where the entry ``sha256`` of ``kind`` lives, whether or not it exists.
+
+        Only the directories above the entry are resolved: a directory that leads outside the
+        area is refused here, while the entry itself is not followed, so a symbolic link in its
+        place fails verification as not a regular file and ``invalidate`` can still remove it.
+        """
         kind = EntryKind(kind)
         root = self.root(kind)
         path = root / kind.key(sha256)
-        if not path.resolve().is_relative_to(root):
+        if not path.parent.resolve().is_relative_to(root):
             raise VerificationFailed(
                 f"The {kind.value} entry {sha256} resolves outside its cache directory.",
                 locations=(self.location(kind),),

@@ -480,6 +480,25 @@ def test_a_symbolic_link_is_not_trusted(tmp_path: Path, cache: Cache) -> None:
     with pytest.raises(VerificationFailed, match="not a regular file"):
         cache.lookup(EntryKind.RAW, DIGEST, len(PAYLOAD))
     assert cache.verify().entries[0].status is EntryStatus.NOT_A_FILE
+    assert cache.invalidate(DIGEST) is True
+    assert not link.is_symlink() and target.read_bytes() == PAYLOAD
+
+
+def test_a_directory_leading_outside_the_area_is_refused(tmp_path: Path, cache: Cache) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / DIGEST).write_bytes(PAYLOAD)
+    directory = cache.root(EntryKind.RAW) / "sha256"
+    directory.parent.mkdir(parents=True)
+    try:
+        directory.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symbolic links are not available")
+    with pytest.raises(VerificationFailed, match="resolves outside its cache directory"):
+        cache.lookup(EntryKind.RAW, DIGEST, len(PAYLOAD))
+    with pytest.raises(VerificationFailed, match="resolves outside its cache directory"):
+        cache.invalidate(DIGEST)
+    assert (outside / DIGEST).read_bytes() == PAYLOAD
 
 
 def test_fetched_bytes_are_verified_before_they_are_stored(tmp_path: Path, cache: Cache) -> None:
