@@ -51,16 +51,17 @@ fails on any import outside these rules, including imports inside functions, und
 `TYPE_CHECKING` and through `importlib`. The package holds no deployment data: no account,
 project, bucket or host names.
 
-The lakehouse is a dependency since A3, pinned by its Git tag `v0.1.0` since A6 (before it was
-tagged, by the full SHA of a commit on its `main` branch), without any of its extras. That tag
-requires the same core and connectors tags as this package, which
+The lakehouse is a dependency since A3, pinned by its Git tag since A6 (`v0.1.0`, and `v0.2.0`
+since the move to connectors `v0.2.0`; before it was tagged, by the full SHA of a commit on its
+`main` branch), without any of its extras. That tag requires the same core and connectors tags
+as this package, which
 [`tests/test_package.py`](tests/test_package.py) checks.
 
 ## Extras
 
 | Extra | Installs | Used for |
 |---|---|---|
-| (none) | `data-platform-core` v0.2.0, `data-platform-connectors` v0.1.0 with its `s3` extra (boto3), `data-platform-lakehouse` v0.1.0 (no extra), `DataExcept` 1.2.0, `pyarrow` >=17.0.0 (locked at 26.0.1) | every module imports; results as Arrow tables, record batches, Python records or files |
+| (none) | `data-platform-core` v0.2.0, `data-platform-connectors` v0.2.0 with its `s3` extra (boto3), `data-platform-lakehouse` v0.2.0 (no extra), `DataExcept` 1.2.0, `pyarrow` >=17.0.0 (locked at 26.0.1) | every module imports; results as Arrow tables, record batches, Python records or files |
 | `pandas` | `pandas` >=2.2,<4.0 | results as pandas DataFrames |
 | `polars` | `polars` >=1.0,<3.0 | results as polars DataFrames |
 

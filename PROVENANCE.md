@@ -9,10 +9,10 @@ commit of that repository, whose full history stays there unmodified.
 - Source commit: `d8ad4d5172dd04691b3c634fe0d9690c249b4dc3` (`main`, "Merge pull request #180
   from DiogoRibeiro7/refactor/parquet-row-reader", 2026-12-07)
 - Licence: MIT, with the source repository's copyright notice ([LICENSE](LICENSE))
-- Depends on: `data-platform-core` `v0.2.0` and `data-platform-connectors` `v0.1.0` (with its
-  `s3` extra), which requires the same core tag. `data-platform-lakehouse` is added by the first
-  pull request that uses it (A3), and pinned by its tag `v0.1.0` (since A6), which requires the
-  same core and connectors tags.
+- Depends on: `data-platform-core` `v0.2.0` and `data-platform-connectors` `v0.2.0` (with its
+  `s3` extra; `v0.1.0` until 0.1.0), which requires the same core tag. `data-platform-lakehouse`
+  is added by the first pull request that uses it (A3), and pinned by its tag (`v0.1.0` since A6,
+  `v0.2.0` since the pin move below), which requires the same core and connectors tags.
 - Second source, for A2 only: <https://github.com/DiogoRibeiro7/Medium-Blog> (see
   [A2](#a2-registry-transport)).
 
@@ -265,6 +265,24 @@ Tests:
 | `README.md` | - | A6 lines: the A6 subsection; outside it, the introduction's list of what has arrived, the lakehouse paragraph and the extras table (the tag), and two lines of A4's subsection (discovery's order includes v3; `tables` exists) |
 | `CHANGELOG.md` | - | A6 entries under `[Unreleased]` |
 | `.github/workflows/ci.yml` | - | A6 section of the import check: from the installed wheel, the tagged lakehouse's `archive.partitioned`, and an offline partitions read over an empty cache (`NotInCache`, the `path` output refused) |
+
+## Pins: lakehouse 0.2.0 and connectors 0.2.0
+
+No code changes. Access moves to `data-platform-lakehouse` `v0.2.0`, commit
+`5acef0ce2e748388dfaba737f2c41bae3823c069`, which requires `data-platform-connectors` `v0.2.0`
+(commit `7f643583bc46a3ddeacce846074cba651289b9aa`) and the same core tag, `v0.2.0`; two tags
+of one package cannot be installed together, so the connectors pin moves with it. Lakehouse
+0.2.0 adds `parquet.export` and `archive.source` (L7) and changes nothing access uses.
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `pyproject.toml` | - | the connectors and lakehouse tags, and their comments |
+| `poetry.lock` | - | relocked with `poetry lock`: the connectors and lakehouse references and versions, and the content hash |
+| `tests/test_package.py` | - | the connectors pin, and the lakehouse tag and the commit it names |
+| `tests/test_dependency_boundary.py` | - | the lakehouse's comment in `ALLOWED` |
+| `.github/workflows/ci.yml` | - | the A6 import check's installed lakehouse version |
+| `README.md` | - | the lakehouse paragraph and the extras table |
+| `CHANGELOG.md` | - | the entry under `[Unreleased]` |
 
 ## A7: placements, targets and router
 

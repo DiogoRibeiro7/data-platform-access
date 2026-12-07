@@ -5,6 +5,12 @@ All notable changes to this package are recorded here. Versions follow semantic 
 
 ## [Unreleased]
 
+### Changed
+
+- Requires `data-platform-lakehouse` 0.2.0, which requires `data-platform-connectors` 0.2.0, so
+  the connectors pin moves to 0.2.0 (with its `s3` extra) as well; core stays at 0.2.0. No code
+  changes: nothing access uses differs between the two versions of either package.
+
 <!-- A7 placements, targets and router: placements, targets, router -->
 
 ## [0.1.0] - 2026-12-07
