@@ -23,9 +23,9 @@ Parts of the code are being extracted from
 [`data-platform-lab`](https://github.com/DiogoRibeiro7/data-platform-lab) without its Git history,
 one pull request per area ([below](#modules)); [PROVENANCE.md](PROVENANCE.md) lists the source
 commit, the original path of every file and what changed. The cache, the policies, results
-and errors (A1), the registry transport (A2), the contracts (A3) and the raw-file facade (A5)
-are here; the subsections still marked "Planned" have not arrived. Its design and the migration
-it belongs to are described in the
+and errors (A1), the registry transport (A2), the contracts (A3), the client (A4) and the
+raw-file facade (A5) are here; the subsections still marked "Planned" have not arrived. Its
+design and the migration it belongs to are described in the
 [data-platform-lab architecture records](https://github.com/DiogoRibeiro7/data-platform-lab/tree/main/docs/architecture),
 the retrieval policies and the cache in
 [ADR 0006](https://github.com/DiogoRibeiro7/data-platform-lab/blob/main/docs/architecture/adr/0006-retrieval-policies-and-cache.md).
@@ -52,9 +52,10 @@ fails on any import outside these rules, including imports inside functions, und
 project, bucket or host names.
 
 The lakehouse is a dependency since A3, pinned by the full SHA of a commit on its `main` branch
-(`b2eb75aea6f9e608ccf47caceb38fbce2d0ae54c`) until it has a release tag, without any of its
-extras. That commit requires the same core and connectors tags as this package, which
-[`tests/test_package.py`](tests/test_package.py) checks.
+(`73645f40c92f6ac052813acc1686a0168b28322c`, since A4, for its generic v2 archive) until it
+has a release tag, without any of its extras. That commit requires the same core and
+connectors tags as this package, which [`tests/test_package.py`](tests/test_package.py)
+checks.
 
 ## Extras
 
@@ -219,12 +220,138 @@ this package's entry points to them.
 
 ### A4: client
 
-Planned.
+Discovery and verified retrieval of the lakehouse's curated tables, as Arrow, and article
+contracts resolved through them. The client is the entry point to the cache (A1) and the raw
+facade (A5) as well. It reads the curated research archive: content-addressed catalogues
+(`catalog/v1/<sha256>.json` for the v1 models, `catalog/v2/<sha256>.json` for generic Silver
+tables) and the Parquet tables they pin (`parquet/v1/<sha256>.parquet`), through the
+lakehouse's own catalogue code.
 
 | Module | Contents | Extra |
 |---|---|---|
-| `data_platform_access.client` | `DataClient`: discovery (`list`, `search`, `versions`, `describe`) and retrieval (`load`, `stream`) of pinned versions | none |
-| `data_platform_access.outputs` | Arrow results converted to the requested output | `pandas`, `polars` |
+| `data_platform_access.client` | `DataClient`; `ArchiveLocation`, the one curated archive (`ArchiveLocation.local(directory)` or `ArchiveLocation.r2(*, settings=None, settings_root=None, bucket=None, endpoint=None)`); `DatasetVersion`, one table at one catalogue version (`dataset_id`, `version`, `artifact_sha256`, `size_bytes`, `rows`, `layer`, `description`, `columns`, `sources`, `describe()`) | none |
+| `data_platform_access.outputs` | `Output`, `Filter` and `SelectionError`; the checks of `columns`, `filters`, `output` and `batch_size`; filters compiled to `pyarrow.compute` expressions; verified Parquet bytes read and converted to the requested output | `pandas`, `polars`, each for its own output only |
+
+```python
+from data_platform_access.client import DataClient
+
+client = DataClient.from_env()
+for item in client.search("annual observations"):
+    print(item.dataset_id, item.version, item.size_bytes, item.columns)
+result = client.load(
+    "example.observations",
+    version="<the catalogue's full SHA-256, from versions()>",
+    columns=["year", "value"],
+    filters=[("year", ">=", 2020)],
+)
+table, metadata = result.value, result.metadata
+```
+
+`DataClient`:
+
+- `DataClient(*, cache: CacheConfig | Cache, archive: ArchiveLocation | None = None,
+  raw_transport: RawTransportFactory | None = None, policy: Policy | str = Policy.CANONICAL,
+  require_least_privilege: bool = False)`, and
+  `DataClient.from_env(environ=None, *, policy=None, raw_transport=None)`;
+- `list(*, layer=None, source=None, column=None, policy=None)`,
+  `search(query, *, policy=None, **filters)` and `versions(dataset, *, policy=None)`, each a
+  `tuple[DatasetVersion, ...]` in the lakehouse's order (v1 catalogues, then v2, each by
+  identity, never by date); `search` matches every word of the query as the lakehouse's
+  `DataCatalog.search` does;
+- `describe(dataset, *, version, policy=None) -> dict[str, object]`, the lakehouse's
+  `TableEntry.describe()` record, for which only the catalogue is read;
+- `load(dataset, *, version, columns=(), filters=(), output="arrow", policy=None) -> Retrieved[Any]`,
+  with the outputs `arrow`, `batches`, `records`, `pandas`, `polars` and `path` (the verified
+  cache file, which takes no columns or filters);
+- `stream(dataset, *, version, columns=(), batch_size=65_536, policy=None) -> Retrieved[Iterator[pyarrow.RecordBatch]]`;
+- `resolve_contract(path, *, policy=None) -> Retrieved[dict[str, object]]`: an article-data-v1
+  contract (A3), every pinned table verified into the cache, the value the lab's report and the
+  metadata one record per dependency;
+- `cache` (A1's `Cache`: `usage`, `verify`, `invalidate`, `stats`), `raw` (A5's `RawFiles`, over
+  the same cache, with `raw_transport` and the client's policy), `archive`, `policy` and
+  `require_least_privilege`.
+
+There is no `tables` attribute yet: `Tables.partitions` arrives with A6.
+
+**Configuration.** `DataClient.from_env` reads these variables and no others; empty values count
+as unset, and a missing or invalid one raises data-platform-core's `ConfigurationError`, which
+names it and never shows its value:
+
+| Variable | Meaning |
+|---|---|
+| `DATA_PLATFORM_CACHE_DIR`, `DATA_PLATFORM_RAW_CACHE`, `DATA_PLATFORM_CURATED_CACHE` | where the cache lives (A1, above); `DATA_PLATFORM_CURATED_CACHE=~/.cache/data-platform-lab/research` reuses the lab's research cache |
+| `DATA_PLATFORM_POLICY` | the client's policy: `offline` or `canonical` (the default); the other four names are `PolicyNotSupported` |
+| `DATA_PLATFORM_ARCHIVE` | the curated archive: `local` or `r2`; unset, there is none, and a `canonical` miss is `NotInCache` |
+| `DATA_PLATFORM_ARCHIVE_ROOT` | the directory of a `local` archive, as the lakehouse's `LocalBlobStore` writes it; never created |
+| `DATA_PLATFORM_REQUIRE_LEAST_PRIVILEGE` | `1` or `true` refuses an archive credential broader than the read-only one; `0`, `false` or unset uses it and records `least_privilege: false` |
+
+The R2 archive's bucket, endpoint and credentials are not read by the client. Connectors'
+`curated-read` role resolves them, from the same environment, when the archive is first needed:
+`DPL_CURATED_BUCKET`, `DPL_CURATED_ENDPOINT` (or `R2_ACCOUNT_ID`), and the read-only pair
+`DPL_CURATED_READ_ACCESS_KEY_ID` and `DPL_CURATED_READ_SECRET_ACCESS_KEY` or, failing that, the
+publisher pair `DPL_CURATED_ACCESS_KEY_ID` and `DPL_CURATED_SECRET_ACCESS_KEY`, which is not
+least privilege. The legacy settings (`DPL_S3_BUCKET`, `DPL_S3_ENDPOINT_URL`, `AWS_*`) are never
+used. The raw facade's transport is selected in code, not by a variable.
+
+**What it guarantees**, each tested in [`tests/test_client.py`](tests/test_client.py),
+[`tests/test_contracts_article_generic.py`](tests/test_contracts_article_generic.py) and
+[`tests/test_outputs.py`](tests/test_outputs.py):
+
+- **One location, no fallback.** `offline` reads the verified cache only and never constructs an
+  archive store; a miss is `NotInCache`. `canonical` reads the cache, then exactly one location,
+  the `ArchiveLocation` the client was given, constructed only when a read misses or a discovery
+  lists the archive, at most once per call. Every other policy is `PolicyNotSupported`, even
+  when the entry is cached. After a failure (a missing object or a service error, a
+  `ResolutionError`; other bytes or another length, `VerificationFailed`, with nothing stored)
+  the call fails and nothing else is tried.
+- **No version substitution.** A version is the catalogue's full lowercase SHA-256, checked
+  before anything is read; `latest`, prefixes and upper case are refused. A catalogue that does
+  not hold the table fails, and `versions` lists every version without marking one as the
+  latest. In an article contract, a Parquet pin that disagrees with its catalogue fails before
+  any table is fetched.
+- **Every read verified.** Catalogues and tables go through A1's cache (each read re-hashed;
+  each fetch checked on its declared length and its SHA-256 before it is linked into place), and
+  the bytes a result is built from are hashed once more as they are read, so what is parsed is
+  what was verified. A corrupt entry fails closed: it is not deleted, fetched again or replaced
+  until `cache.invalidate` removes it.
+- **Limits before any fetch.** A table's size, from its catalogue entry, is checked against the
+  cache's Parquet limit and its budget before the table is requested; an article contract's
+  tables are checked together. A column the table does not have is refused before the fetch.
+- **Least privilege.** Each archive read records `least_privilege` (true for the read-only pair,
+  false for the publisher pair; `null` for the cache and a local archive). With
+  `require_least_privilege` or `DATA_PLATFORM_REQUIRE_LEAST_PRIVILEGE=1`, the publisher pair is
+  `PolicyRefused` before any request.
+- **Sanitised errors.** Errors are `AccessError`s naming the policy and the locations tried
+  (`cache <directory>`, `archive <directory>` or `archive (curated-read role)`); one that wraps
+  the lakehouse's, connectors' or a store's error keeps it as `__cause__` and names only its
+  type and the settings involved, never a value, a credential, a signed URL or a query string.
+  An `ArchiveLocation`'s representation shows no setting.
+- **Evidence.** Every result carries `RetrievalMetadata`: transport `cache` or `archive`,
+  `from_cache`, `verified`, the catalogue and Parquet SHA-256s, the size, the policy, the
+  provider (`local` for the cache and a local archive, `cloudflare-r2` for R2) and the role
+  `canonical`.
+
+**Outputs.** Filters are `(column, operator, value)` triples with `==`, `!=`, `<`, `<=`, `>`,
+`>=` or `in` (a list, tuple or set of at most 100,000 values), compiled to `pyarrow.compute`
+expressions that must all hold; there is no SQL. `None` is refused as a value, and a comparison
+with a null cell is never true. `columns` projects in the given order; a filter may use a column
+that is not projected. A value the column's Arrow type cannot hold is a `SelectionError`. pandas
+and polars are imported only for their output; without the extra, `load` raises
+`dataexcept.DependencyError` naming the extra before anything is read.
+
+**Scenario A** ([`tests/acceptance/test_scenario_a.py`](tests/acceptance/test_scenario_a.py)):
+a synthetic generic Silver batch of two example tables, curated and published as a v2 catalogue
+into a local archive by the lakehouse's own code (DuckDB, a development dependency only); then,
+with the network guard allowing nothing: `canonical` from an empty cache discovers the tables
+and loads both with one archive read per artifact; again, every read is a cache hit and no store
+is constructed; `offline` loads the same tables from the cache alone; `offline` from an empty
+cache is `NotInCache`; a corrupt entry fails closed until `cache.invalidate`, after which
+`canonical` fetches it again; a wrong version fails with nothing substituted. The same retrieval
+runs from the R2 archive, through connectors' `S3BlobStore` and the `curated-read` role against
+an in-memory S3 client: bounded GETs, one location, the least-privilege flag and sanitised
+errors. The metadata of each step is frozen in
+[`tests/golden/scenario-a-v1.json`](tests/golden/scenario-a-v1.json), with the SHA-256s and sizes
+DuckDB produced replaced by names.
 
 ### A5: raw facade
 

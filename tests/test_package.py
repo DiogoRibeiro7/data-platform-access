@@ -91,8 +91,9 @@ def test_the_core_pin_agrees_with_connectors() -> None:
 
 
 LAKEHOUSE = "data-platform-lakehouse"
-LAKEHOUSE_COMMIT = "b2eb75aea6f9e608ccf47caceb38fbce2d0ae54c"
-"""A3: the full SHA of a commit on the lakehouse's main branch, the pin until its first tag."""
+LAKEHOUSE_COMMIT = "73645f40c92f6ac052813acc1686a0168b28322c"
+"""The full SHA of a commit on the lakehouse's main branch, the pin until its first tag (A3
+pinned b2eb75a; A4 moved it to 73645f4, which adds the generic v2 archive)."""
 
 
 def test_the_distribution_requires_the_lakehouse_at_a_full_commit_sha_without_extras() -> None:

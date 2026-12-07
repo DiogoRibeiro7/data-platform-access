@@ -17,7 +17,7 @@ data-platform-connectors = { git = "https://github.com/DiogoRibeiro7/data-platfo
 # the release pull request switches it to the tag. That commit requires the same core and
 # connectors tags as above (tests/test_package.py checks it), and none of its extras: access
 # uses its raw mirror and archive catalogue, which need no driver.
-data-platform-lakehouse = { git = "https://github.com/DiogoRibeiro7/data-platform-lakehouse.git", rev = "b2eb75aea6f9e608ccf47caceb38fbce2d0ae54c" }
+data-platform-lakehouse = { git = "https://github.com/DiogoRibeiro7/data-platform-lakehouse.git", rev = "73645f40c92f6ac052813acc1686a0168b28322c" }
 # Required, with the constraint connectors uses: its errors are part of the public API.
 DataExcept = "1.2.0"
 # Required: Arrow is the SDK's tabular representation. The constraint is connectors' (what
@@ -40,6 +40,10 @@ mypy = ">=1.10"
 # contracts check their documents in code, as the lab's do, and never import it.
 jsonschema = ">=4.18"
 types-jsonschema = ">=4.18"
+# Tests only: the Scenario A acceptance test builds a generic Silver catalogue with the
+# lakehouse's own curation and archive code, which runs DuckDB. The lab's constraint; the lock
+# keeps 2.0.1, the version in the lab's lock. No module of the package imports it.
+duckdb = ">=2.0.1,<3.0"
 
 [build-system]
 requires = ["poetry-core"]
@@ -61,3 +65,8 @@ python_version = "3.11"
 strict = true
 warn_return_any = true
 warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+# pyarrow ships no type information (no py.typed and no stubs); its objects are typed Any.
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true

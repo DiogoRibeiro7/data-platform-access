@@ -51,7 +51,9 @@ OPTIONAL_IMPORTS: dict[str, frozenset[str]] = {
     #
     # A3 contracts: no extra.
     #
-    # A4 client: the conversions of Arrow results to the optional output libraries.
+    # A4 client: the conversions of Arrow results to the optional output libraries, each
+    # imported by ``outputs`` (``import_module`` with a constant name) only for its own output.
+    # ``client`` needs no extra.
     f"{PACKAGE}.outputs": frozenset({"pandas", "polars"}),
     #
     # A5 raw facade: no extra. ``raw`` reaches the network only through
@@ -73,8 +75,10 @@ INIT_IMPORTS: frozenset[tuple[str, str]] = frozenset(
         # (package, module) pairs: the ``__init__`` of the package may import the module, named
         # as the scan records it (``x`` for ``from x import y``).
         #
-        # A4 client: whether the package root re-exports ``DataClient``, as the specification's
-        # ``from data_platform_access import DataClient`` does, is decided there.
+        # A4 client: no re-export. ``DataClient`` is imported from ``data_platform_access.client``;
+        # the package root stays empty, so importing it loads neither pyarrow nor the lakehouse.
+        # The specification's ``from data_platform_access import DataClient`` would add the pair
+        # ("data_platform_access", "data_platform_access.client") here.
     )
 )
 """What a package ``__init__`` may import; every other one imports nothing."""
