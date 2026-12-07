@@ -55,7 +55,8 @@ _SCALARS = (bool, int, float, str, bytes, datetime.date, datetime.time, decimal.
 
 
 class SelectionError(ValueError):
-    """A filter's value cannot be compared with its column, as the table's schema types it."""
+    """A filter's value cannot be compared with its column, as the table's schema types it, or
+    the output cannot hold the selection (several partitions' shards as one ``path``)."""
 
 
 def check_output(output: object) -> Output:
@@ -173,6 +174,16 @@ def read_table(payload: bytes, columns: Sequence[str], filters: Sequence[Filter]
     if columns:
         table = table.select(list(columns))
     return table
+
+
+def read_shards(payloads: Sequence[bytes]) -> Any:
+    """Read the verified Parquet shards of one table as one Arrow table, in the given order.
+
+    Every shard must have the same schema; nothing is cast or reordered.
+    """
+    if not payloads:
+        raise ValueError("At least one shard is read.")
+    return pa.concat_tables([read_table(payload, (), ()) for payload in payloads])
 
 
 def iter_batches(payload: bytes, columns: Sequence[str], batch_size: int) -> Iterator[Any]:

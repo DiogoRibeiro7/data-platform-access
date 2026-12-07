@@ -91,25 +91,28 @@ def test_the_core_pin_agrees_with_connectors() -> None:
 
 
 LAKEHOUSE = "data-platform-lakehouse"
-LAKEHOUSE_COMMIT = "73645f40c92f6ac052813acc1686a0168b28322c"
-"""The full SHA of a commit on the lakehouse's main branch, the pin until its first tag (A3
-pinned b2eb75a; A4 moved it to 73645f4, which adds the generic v2 archive)."""
+LAKEHOUSE_TAG = "v0.1.0"
+"""The lakehouse's release tag (A3 pinned commit b2eb75a and A4 commit 73645f4 of its main
+branch, before it was tagged; A6 moved the pin to the tag, which adds the partitioned archive)."""
+LAKEHOUSE_COMMIT = "b7525fad71487fa66adbcddeb770595265974f38"
+"""The commit the tag names, which the lock and the environment record."""
 
 
-def test_the_distribution_requires_the_lakehouse_at_a_full_commit_sha_without_extras() -> None:
+def test_the_distribution_requires_the_lakehouse_at_its_tag_without_extras() -> None:
     assert _requirement(LAKEHOUSE) == (
-        f"{LAKEHOUSE} @ git+https://github.com/DiogoRibeiro7/{LAKEHOUSE}.git@{LAKEHOUSE_COMMIT}"
+        f"{LAKEHOUSE} @ git+https://github.com/DiogoRibeiro7/{LAKEHOUSE}.git@{LAKEHOUSE_TAG}"
     )
 
 
-def test_the_lock_and_the_environment_hold_the_pinned_lakehouse_commit() -> None:
+def test_the_lock_and_the_environment_hold_the_tagged_lakehouse_commit() -> None:
     lock = tomllib.loads((REPOSITORY / "poetry.lock").read_text(encoding="utf-8"))
     (package,) = [package for package in lock["package"] if package["name"] == LAKEHOUSE]
-    assert package["source"]["reference"] == LAKEHOUSE_COMMIT
+    assert package["source"]["reference"] == LAKEHOUSE_TAG
     assert package["source"]["resolved_reference"] == LAKEHOUSE_COMMIT
     installed = importlib.metadata.distribution(LAKEHOUSE).read_text("direct_url.json")
     assert installed is not None
-    assert json.loads(installed)["vcs_info"]["commit_id"] == LAKEHOUSE_COMMIT
+    vcs = json.loads(installed)["vcs_info"]
+    assert (vcs["requested_revision"], vcs["commit_id"]) == (LAKEHOUSE_TAG, LAKEHOUSE_COMMIT)
 
 
 @pytest.mark.parametrize("name", ["data-platform-core", "data-platform-connectors"])

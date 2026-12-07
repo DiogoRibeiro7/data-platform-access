@@ -34,7 +34,7 @@ ALLOWED = frozenset(
         "data_platform_core",
         "data_platform_connectors",
         # Below access in the import direction. A dependency since A3 (contracts), pinned by
-        # commit SHA until the lakehouse is tagged.
+        # its tag v0.1.0 since A6.
         "data_platform_lakehouse",
         "dataexcept",
         "pyarrow",
@@ -59,7 +59,8 @@ OPTIONAL_IMPORTS: dict[str, frozenset[str]] = {
     # A5 raw facade: no extra. ``raw`` reaches the network only through
     # ``transports.registry`` and the lakehouse's raw mirror (boto3 through connectors).
     #
-    # A6 partitions: no extra.
+    # A6 partitions: no extra. ``Tables`` is in ``client``, and reads through the lakehouse's
+    # ``archive.partitioned``, which needs no driver.
     #
     # A7 placements, targets and router: no extra.
 }

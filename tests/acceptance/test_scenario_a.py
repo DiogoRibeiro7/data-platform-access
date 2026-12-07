@@ -121,10 +121,10 @@ def test_step_2_canonical_discovers_and_loads_with_one_archive_read_per_artifact
 ) -> None:
     client = _client(tmp_path, published)
     results = _canonical_run(client, published)
-    # Each discovery call (list, search, versions) listed both catalogue namespaces; the one
-    # catalogue was read once, by the first, and each table once, on its load. Nothing was read
-    # twice.
-    assert recorded.listings == ["catalog/v1/", "catalog/v2/"] * 3
+    # Each discovery call (list, search, versions) listed the three catalogue namespaces; the
+    # one catalogue was read once, by the first, and each table once, on its load. Nothing was
+    # read twice.
+    assert recorded.listings == ["catalog/v1/", "catalog/v2/", "catalog/v3/"] * 3
     assert recorded.reads == published.object_keys()
     for dataset, result in results.items():
         record = result.records[0]
@@ -279,7 +279,7 @@ def test_scenario_a_over_r2_with_bounded_gets_then_offline(
     # One adapter per call that needed the archive: list, search and versions, which list it,
     # and the two loads; describe read the catalogue list had cached.
     assert len(r2.adapters) == 5
-    assert r2.lists == ["research/curated/catalog/v1", "research/curated/catalog/v2"] * 3
+    assert r2.lists == [f"research/curated/catalog/v{number}" for number in (1, 2, 3)] * 3
     assert r2.gets == [f"research/curated/{key}" for key in published.object_keys()]
     for body, key in zip(r2.bodies, published.object_keys(), strict=True):
         # Each GET returned its object and no more, in bounded reads, and was closed.

@@ -39,7 +39,7 @@ from support.network_guard import NetworkGuard, network_guard
 
 from data_platform_access import client as client_module
 from data_platform_access.cache import Cache, CacheConfig, CachedEntry, EntryKind
-from data_platform_access.client import ArchiveLocation, DataClient, DatasetVersion
+from data_platform_access.client import ArchiveLocation, DataClient, DatasetVersion, Tables
 from data_platform_access.errors import (
     NotInCache,
     PolicyNotSupported,
@@ -622,7 +622,7 @@ def test_the_r2_archive_is_listed_once_per_catalogue_version_namespace(
         archive.first.catalog_sha256,
         archive.second.catalog_sha256,
     }
-    assert r2.lists == ["research/curated/catalog/v1", "research/curated/catalog/v2"]
+    assert r2.lists == [f"research/curated/catalog/v{number}" for number in (1, 2, 3)]
     assert sorted(r2.gets) == sorted(
         f"research/curated/catalog/v2/{published.catalog_sha256}.json"
         for published in (archive.first, archive.second)
@@ -855,7 +855,8 @@ def test_list_and_search_go_through_the_lakehouse_catalogue(
     found = client.list()
     assert len(found) == 4 and all(isinstance(item, DatasetVersion) for item in found)
     assert [item.version for item in found] == sorted(item.version for item in found)
-    assert recorded.listings == ["catalog/v1/", "catalog/v2/"] and len(recorded.stores) == 1
+    assert recorded.listings == ["catalog/v1/", "catalog/v2/", "catalog/v3/"]
+    assert len(recorded.stores) == 1
     assert sorted(recorded.reads) == sorted(
         f"catalog/v2/{published.catalog_sha256}.json"
         for published in (archive.first, archive.second)
@@ -921,8 +922,31 @@ def test_raw_is_the_raw_facade_over_the_same_cache_policy_and_transport(tmp_path
     assert client.raw.policy is Policy.OFFLINE
     with pytest.raises(NotInCache):
         client.raw.resolve("0" * 64, 1)
-    # A6 adds partitioned tables; this version has none.
-    assert not hasattr(client, "tables")
+
+
+# Partitioned tables (tests/test_partitions.py has the rules) ------------------------------------
+
+
+def test_tables_reads_partitioned_tables_through_the_same_client(
+    tmp_path: Path, archive: Archive, recorded: Recorded
+) -> None:
+    client = _client(tmp_path, archive.root, policy="offline")
+    assert isinstance(client.tables, Tables) and client.tables is client.tables
+    assert client.tables.client is client
+    # The client's policy, cache and archive: offline constructs nothing, and a miss is
+    # NotInCache from the client's cache.
+    with pytest.raises(NotInCache) as raised:
+        client.tables.partitions("example.measurements", version="0" * 64, partition_set="1" * 64)
+    assert raised.value.locations == (f"cache {tmp_path.resolve() / 'cache' / 'curated'}",)
+    assert recorded.stores == [] and recorded.reads == []
+    # A call may name another policy; the archive here holds no partitioned catalogue.
+    with pytest.raises(ResolutionError, match="no other location is tried"):
+        client.tables.partitions(
+            "example.measurements", version="0" * 64, partition_set="1" * 64, policy="canonical"
+        )
+    assert recorded.reads == [f"catalog/v3/{'0' * 64}.json"] and len(recorded.stores) == 1
+    with pytest.raises(TypeError, match="through a DataClient"):
+        Tables(object())  # type: ignore[arg-type]
 
 
 def test_the_module_reads_archives_only_through_its_store_types() -> None:

@@ -8,6 +8,13 @@ example registry commit, an example registry catalogue and a two-table recipe, c
 and published by ``archive.catalogue.publish_catalogue`` into a ``LocalBlobStore``. Nothing is
 real data, and no identity is frozen: the Parquet bytes, and so every SHA-256, are DuckDB's.
 
+:func:`build_partitioned` writes a partitioned (catalogue schema version 3) archive the same
+way, as the lakehouse's ``tests/test_partitioned_archive.py`` builds its own: one example table
+with an integer partition column of three values, curated as above, bound to its inputs by
+``archive.generic.prepare_generic_manifest``, cut into shards by
+``archive.partitioned.prepare_partitioned`` and published by
+``archive.partitioned.publish_partitioned`` into a ``LocalBlobStore``.
+
 :func:`record_archive` patches :mod:`data_platform_access.client` so that every local archive
 store it constructs, every archive object it opens and every listing it makes is recorded.
 :func:`record_r2` makes the R2 archive an in-memory :class:`CuratedClient` behind the real
@@ -30,8 +37,15 @@ from data_platform_connectors.object_storage.local import LocalBlobStore
 from data_platform_connectors.object_storage.roles import CURATED_PREFIX
 from data_platform_connectors.object_storage.s3 import S3BlobStore
 from data_platform_core.storage.store import BlobStore, StoredObject
-from data_platform_lakehouse.archive.catalogue import canonical, publish_catalogue
-from data_platform_lakehouse.archive.generic import from_generic
+from data_platform_lakehouse.archive.catalogue import canonical, publish_catalogue, sha256
+from data_platform_lakehouse.archive.generic import from_generic, prepare_generic_manifest
+from data_platform_lakehouse.archive.partitioned import (
+    DEFAULT_ROWS,
+    Shard,
+    parse_partitioned,
+    prepare_partitioned,
+    publish_partitioned,
+)
 from data_platform_lakehouse.curation.generic import curate, read_plan
 from data_platform_lakehouse.raw.inventory import read_inventory
 from data_platform_lakehouse.raw.mirror import RawPin, RawResolver
@@ -55,6 +69,24 @@ VARIANTS: tuple[tuple[bytes, bytes], ...] = (
     ),
 )
 """The raw files of each catalogue version: observations, then counts."""
+MEASUREMENTS = "example.measurements"
+"""The partitioned table: two regions' values for each of three years, partitioned by year."""
+PARTITION_COLUMN = "year"
+PARTITION_VALUES = (2020, 2021, 2022)
+MEASUREMENT_ROWS: tuple[dict[str, object], ...] = (
+    {"region": "north", "year": 2020, "value": 1.5},
+    {"region": "south", "year": 2020, "value": 2.5},
+    {"region": "north", "year": 2021, "value": 3.5},
+    {"region": "south", "year": 2021, "value": None},
+    {"region": "north", "year": 2022, "value": 5.5},
+    {"region": "south", "year": 2022, "value": 6.5},
+)
+"""Its rows, in the shards' order: by year, then by the table's grain (region)."""
+_MEASUREMENTS_CSV = (
+    b"region,year,value\nsouth,2022,6.5\nnorth,2020,1.5\nsouth,2021,\n"
+    b"north,2022,5.5\nsouth,2020,2.5\nnorth,2021,3.5\n"
+)
+"""The raw file, deliberately out of order."""
 
 READ_SETTINGS = {
     "DPL_CURATED_BUCKET": "example-bucket",
@@ -215,6 +247,111 @@ def build_archive(work: Path, archive: Path, *, variant: int = 0) -> Published:
         archive,
         str(report["catalog_sha256"]),
         {str(table["dataset_id"]): table for table in tables},
+    )
+
+
+@dataclass(frozen=True)
+class PublishedPartitions:
+    """One partitioned catalogue published into an archive directory."""
+
+    archive: Path
+    catalog_sha256: str
+    partition_set: str
+    shards: tuple[Shard, ...]
+    """The table's shards, in the catalogue's order: by partition value, then part."""
+    table: dict[str, object]
+    """The table's ``describe()`` record from the publication report."""
+
+    @property
+    def catalogue_key(self) -> str:
+        return f"catalog/v3/{self.catalog_sha256}.json"
+
+    def selected(self, *values: int) -> tuple[Shard, ...]:
+        """The shards of ``values`` (every shard for none), in the catalogue's order."""
+        return tuple(shard for shard in self.shards if not values or shard.value in values)
+
+    def shard_keys(self, *values: int) -> list[str]:
+        """The archive keys of the shards of ``values``, in the catalogue's order."""
+        return [f"parquet/v1/{shard.sha256}.parquet" for shard in self.selected(*values)]
+
+    def shard_path(self, shard: Shard) -> Path:
+        return self.archive / f"parquet/v1/{shard.sha256}.parquet"
+
+
+def _measurements_recipe(root: Path, source: str) -> Path:
+    recipe = root / "recipe.json"
+    recipe.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "tables": [
+                    {
+                        "dataset_id": MEASUREMENTS,
+                        "sources": [source],
+                        "format": "csv",
+                        "columns": [
+                            {"name": "region", "type": "VARCHAR", "nullable": False},
+                            {"name": PARTITION_COLUMN, "type": "INTEGER", "nullable": False},
+                            {"name": "value", "type": "DOUBLE", "nullable": True},
+                        ],
+                        "grain": ["region", PARTITION_COLUMN],
+                        "expected_rows": len(MEASUREMENT_ROWS),
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return recipe
+
+
+def build_partitioned(
+    work: Path, archive: Path, *, rows_per_shard: int = DEFAULT_ROWS
+) -> PublishedPartitions:
+    """Curate the example measurements and publish them as a partitioned catalogue.
+
+    With the lakehouse's default ``rows_per_shard`` each year is one shard; with 1, each row is
+    a shard of its own, so each year has two parts.
+    """
+    work.mkdir(parents=True)
+    raw_cache = work / "raw-cache"
+    pin = RawPin(hashlib.sha256(_MEASUREMENTS_CSV).hexdigest(), len(_MEASUREMENTS_CSV))
+    target = raw_cache / pin.key
+    target.parent.mkdir(parents=True)
+    target.write_bytes(_MEASUREMENTS_CSV)
+    source = "datasets/example/raw/measurements.csv"
+    manifest, catalog = _registry_documents(work, [(source, pin)])
+    recipe = _measurements_recipe(work, source)
+    trusted = read_inventory(manifest, catalog, expected_commit=COMMIT)
+    silver = work / "silver"
+    result = curate(read_plan(recipe, trusted), RawResolver(raw_cache), silver)
+    curation, plan = prepare_generic_manifest(
+        root=silver,
+        manifest_sha256=str(result["manifest_sha256"]),
+        recipe=recipe,
+        inventory_manifest=manifest,
+        registry_catalog=catalog,
+        registry_commit=COMMIT,
+    )
+    stage = work / "stage"
+    stage.mkdir()
+    staged, paths = prepare_partitioned(
+        curation,
+        plan,
+        silver,
+        stage,
+        {MEASUREMENTS: PARTITION_COLUMN},
+        rows_per_shard=rows_per_shard,
+    )
+    report = publish_partitioned(LocalBlobStore(archive), staged, paths)
+    raw = canonical(staged)
+    identity = sha256(raw)
+    assert report["catalog_sha256"] == identity
+    (entry,) = parse_partitioned(raw, identity)
+    tables = report["tables"]
+    assert isinstance(tables, list) and len(tables) == 1
+    return PublishedPartitions(
+        archive, identity, entry.partition_set_sha256, entry.shards, tables[0]
     )
 
 
