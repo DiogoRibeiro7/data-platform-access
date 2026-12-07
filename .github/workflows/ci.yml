@@ -199,7 +199,22 @@ jobs:
 
           # A1 cache, policy, result and errors: no extra.
 
-          # A2 registry transport: no extra.
+          # A2 registry transport: no extra. Locations are checked offline; nothing is fetched.
+          from data_platform_access.transports import registry
+
+          location = registry.RegistryLocation("0" * 40, "datasets/example/a b.csv")
+          assert location.url == (
+              "https://raw.githubusercontent.com/DiogoRibeiro7/data/" + "0" * 40
+              + "/datasets/example/a%20b.csv"
+          ), location.url
+          assert registry.RegistryLocation.from_url(location.url) == location
+          assert registry.USER_AGENT == "data-platform-access"
+          try:
+              registry.RegistryLocation.from_url(location.url.replace("0" * 40, "main"))
+          except registry.RegistryRefused:
+              pass
+          else:
+              raise AssertionError("a symbolic ref was accepted")
 
           # A3 contracts: no extra.
 
