@@ -34,7 +34,7 @@ ALLOWED = frozenset(
         "data_platform_core",
         "data_platform_connectors",
         # Below access in the import direction. A dependency since A3 (contracts), pinned by
-        # its tag v0.1.0 since A6.
+        # its tag since A6 (v0.2.0 since the move to connectors v0.2.0).
         "data_platform_lakehouse",
         "dataexcept",
         "pyarrow",
