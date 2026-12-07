@@ -12,6 +12,15 @@ version implements two:
 The other four names are defined so that callers and records can name them, but they are
 refused with :class:`~data_platform_access.errors.PolicyNotSupported` - never lowered to a
 policy that is implemented. No policy contacts an original source provider.
+
+A table of a placement catalogue (version 4, :mod:`~data_platform_access.placements`) is read
+through :mod:`~data_platform_access.router`, which implements two more (:data:`ROUTED_POLICIES`):
+
+* ``preferred`` reads the cache, then any location of the table whose receipt matches, ordered
+  by provider health and quota; it moves to the next one only after a location failed.
+* ``remote`` reads the cache, then the one location the caller names, and nothing else.
+
+``local`` and ``hybrid`` stay refused there too. Every other read keeps the two policies above.
 """
 
 from __future__ import annotations
@@ -42,6 +51,8 @@ DEFAULT_POLICY = Policy.CANONICAL
 """The policy a client uses when none is given."""
 SUPPORTED_POLICIES = frozenset({Policy.OFFLINE, Policy.CANONICAL})
 """The policies this version implements; every other one is refused."""
+ROUTED_POLICIES = frozenset({Policy.OFFLINE, Policy.CANONICAL, Policy.PREFERRED, Policy.REMOTE})
+"""The policies a read of a placement catalogue's table implements, through the router."""
 
 
 def parse_policy(value: Policy | str) -> Policy:
@@ -76,6 +87,24 @@ def require_supported(value: Policy | str) -> Policy:
         raise PolicyNotSupported(
             f"Retrieval policy {policy.value} is not implemented in this version, which "
             f"implements {supported}; it is refused rather than replaced by another policy.",
+            policy=policy,
+        )
+    return policy
+
+
+def require_routed(value: Policy | str) -> Policy:
+    """Return the policy named ``value`` if the router implements it for placement catalogues.
+
+    ``local`` and ``hybrid`` raise :class:`~data_platform_access.errors.PolicyNotSupported`,
+    before anything is read; they are never replaced by another policy.
+    """
+    policy = parse_policy(value)
+    if policy not in ROUTED_POLICIES:
+        routed = ", ".join(item.value for item in Policy if item in ROUTED_POLICIES)
+        raise PolicyNotSupported(
+            f"Retrieval policy {policy.value} is not implemented for placement catalogues in "
+            f"this version, which implements {routed}; it is refused rather than replaced by "
+            "another policy.",
             policy=policy,
         )
     return policy

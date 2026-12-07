@@ -52,6 +52,20 @@ The rules, for every call:
   the provider (``local`` for the cache and a local archive, ``cloudflare-r2`` for R2) and the
   role ``canonical``.
 
+**Placement catalogues** (A7): ``load`` and ``stream`` also take as ``version`` the identity of
+a placement catalogue (version 4, :mod:`~data_platform_access.placements`), which lists the
+verified locations of every table of a v1 or v2 base catalogue. Such a version is recognised in
+the verified cache (``catalog/v4/<sha256>.json``) or, by a client with a router, in the archive
+under ``canonical``, ``preferred`` and ``remote``: one read of ``catalog/v4/<sha256>.json``, and
+an archive that holds no such object means a v1 or v2 version, read as before from the same
+archive, opened once. The placement catalogue and its base are read from the cache, then the
+archive, verified and bound (:func:`~data_platform_access.placements.parse`); the table is read
+from the cache, then from the location the :class:`~data_platform_access.router.Router` chooses
+under the policy, through a target resolved from local settings
+(:mod:`~data_platform_access.targets`), and verified into the cache by its Parquet SHA-256. Its
+metadata names that location's provider and role, with the transport ``archive``. Every other
+call, and every v1 or v2 version, reads exactly as before.
+
 Errors are :class:`~data_platform_access.errors.AccessError`s naming the policy and the
 locations tried; one that wraps the lakehouse's, connectors' or a store's error keeps it as
 ``__cause__`` and names only its type, so no credential, signed URL or query string reaches a
@@ -94,7 +108,7 @@ from data_platform_lakehouse.archive.partitioned import (
 )
 from data_platform_lakehouse.archive.registry import RegistryError
 
-from data_platform_access import outputs
+from data_platform_access import outputs, placements
 from data_platform_access.cache import Cache, CacheConfig, CachedEntry, EntryKind, Fetcher
 from data_platform_access.contracts.article import read_contract
 from data_platform_access.contracts.article import resolve_contract as resolve_article
@@ -106,9 +120,24 @@ from data_platform_access.errors import (
     shown,
 )
 from data_platform_access.outputs import Filter, Output, SelectionError
-from data_platform_access.policy import DEFAULT_POLICY, Policy, require_supported
+from data_platform_access.placements import BaseCatalogue, Location, Placement, PlacementError
+from data_platform_access.policy import (
+    DEFAULT_POLICY,
+    ROUTED_POLICIES,
+    Policy,
+    parse_policy,
+    require_supported,
+)
 from data_platform_access.raw import RawFiles, RawTransportFactory
 from data_platform_access.result import RetrievalMetadata, Retrieved, Role
+from data_platform_access.router import Request, Router
+from data_platform_access.targets import (
+    TARGETS_VARIABLE,
+    ArtifactReader,
+    TargetError,
+    TargetRefused,
+    Targets,
+)
 
 POLICY_VARIABLE = "DATA_PLATFORM_POLICY"
 """The client's policy: ``offline`` or ``canonical`` (the default)."""
@@ -135,6 +164,11 @@ _CATALOGUES = (
     (EntryKind.CATALOGUE_V2, GENERIC_CATALOG_PREFIX),
     (EntryKind.CATALOGUE_V3, PARTITION_PREFIX),
 )
+_PROBED = (Policy.CANONICAL, Policy.PREFERRED, Policy.REMOTE)
+"""The policies under which a client with a router looks for a placement catalogue in the
+archive."""
+_CACHE_ONLY = Router(Targets({}))
+"""Routes the reads that need no location (a cache hit, offline) for a client without a router."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -443,17 +477,35 @@ def _reader(store: BlobStore, key: str) -> Iterator[tuple[int, BinaryIO]]:
 
 
 class _Session:
-    """One call's reads: the verified cache, then the archive, opened at most once."""
+    """One call's reads: the verified cache, then the archive, opened at most once.
 
-    def __init__(self, client: DataClient, policy: Policy) -> None:
+    A ``routed`` session reads a placement catalogue and its base under the router's policies
+    (A7): the archive under ``canonical``, ``preferred`` and ``remote``, the cache alone under
+    ``offline``.
+    """
+
+    def __init__(
+        self, client: DataClient, policy: Policy, *, routed: bool = False, pending: bool = False
+    ) -> None:
         self.cache = client.cache
         self.policy = policy
-        self.location = client.archive if policy is Policy.CANONICAL else None
+        reads_archive = policy is Policy.CANONICAL or (routed and policy is not Policy.OFFLINE)
+        self.location = client.archive if reads_archive else None
         """The archive this call may open; ``None`` under ``offline`` or without one."""
+        self.routed = routed
+        self.pending = pending
+        """Whether the archive is still to be asked if the version is a placement catalogue."""
         self._require = client.require_least_privilege
         self._store: BlobStore | None = None
         self.provider_id = LOCAL_PROVIDER
         self.least_privilege: bool | None = None
+
+    def adopt(self, other: _Session) -> None:
+        """Take over the archive store ``other``, of the same call, opened: one per call."""
+        if other._store is not None and self.location is not None:
+            self._store = other._store
+            self.provider_id = other.provider_id
+            self.least_privilege = other.least_privilege
 
     def locations(self, kind: EntryKind) -> tuple[str, ...]:
         cache = self.cache.location(kind)
@@ -491,7 +543,8 @@ class _Session:
         fetcher = None
         if self.location is not None:
             fetcher = Fetcher(self.location.label, lambda: self._open(kind, sha256))
-        return self.cache.resolve(kind, sha256, size_bytes, policy=self.policy, fetcher=fetcher)
+        resolve = self.cache.resolve_routed if self.routed else self.cache.resolve
+        return resolve(kind, sha256, size_bytes, policy=self.policy, fetcher=fetcher)
 
 
 def _verified_bytes(
@@ -563,6 +616,25 @@ def _partition_values(values: object) -> tuple[int, ...]:
     if len(set(selected)) != len(selected):
         raise ValueError("A partition value is selected once.")
     return selected
+
+
+def _check_provider(provider: object, policy: Policy) -> None:
+    """Refuse a provider argument the call's policy does not take, before anything is read.
+
+    ``remote`` names the one location it reads, by provider ID (a logical name), and only a
+    placement catalogue's table has locations; no other policy names one.
+    """
+    if provider is None:
+        return
+    if policy is not Policy.REMOTE:
+        raise ValueError(
+            "A provider is named only under the remote policy, to read a placement catalogue's "
+            "table from that one location."
+        )
+    try:
+        placements.logical_name(provider, "The named provider")
+    except PlacementError as error:
+        raise ValueError(str(error)) from None
 
 
 def _text_filter(value: object, name: str) -> str | None:
@@ -645,7 +717,9 @@ class DataClient:
     ``raw_transport`` the one transport of :attr:`raw` (none by default). ``policy`` is the
     default of every call (``canonical`` unless given); a call may name another.
     ``require_least_privilege`` refuses an archive credential broader than the read-only one,
-    before any request.
+    before any request. ``router`` (none by default) reads the tables of placement catalogues
+    from their locations (see :mod:`~data_platform_access.router`); without one, such a table
+    is read from the cache only.
     """
 
     def __init__(
@@ -656,6 +730,7 @@ class DataClient:
         raw_transport: RawTransportFactory | None = None,
         policy: Policy | str = DEFAULT_POLICY,
         require_least_privilege: bool = False,
+        router: Router | None = None,
     ) -> None:
         if isinstance(cache, CacheConfig):
             cache = Cache(cache)
@@ -665,10 +740,13 @@ class DataClient:
             raise TypeError("The archive is selected with an ArchiveLocation.")
         if type(require_least_privilege) is not bool:
             raise TypeError("require_least_privilege is a bool.")
+        if router is not None and not isinstance(router, Router):
+            raise TypeError("The router is a Router.")
         self._cache = cache
         self._archive = archive
         self._policy = require_supported(policy)
         self._require_least_privilege = require_least_privilege
+        self._router = router
         self._raw = RawFiles(cache, transport=raw_transport, policy=self._policy)
         self._tables = Tables(self)
 
@@ -686,12 +764,15 @@ class DataClient:
         ``DATA_PLATFORM_CURATED_CACHE`` (see :meth:`~data_platform_access.cache.CacheConfig.
         from_env`); ``DATA_PLATFORM_ARCHIVE`` (``local`` or ``r2``; unset, no archive) and
         ``DATA_PLATFORM_ARCHIVE_ROOT`` (a local archive's directory);
-        ``DATA_PLATFORM_POLICY`` (unless ``policy`` is given); and
-        ``DATA_PLATFORM_REQUIRE_LEAST_PRIVILEGE``. Empty values count as unset. Credentials
-        are never read here: the R2 archive's are resolved by connectors' ``curated-read``
-        role, from the same environment, when the archive is first needed. A setting that is
-        missing or invalid raises data-platform-core's ``ConfigurationError``, which names it
-        and never shows its value. The raw transport is selected in code only.
+        ``DATA_PLATFORM_POLICY`` (unless ``policy`` is given);
+        ``DATA_PLATFORM_REQUIRE_LEAST_PRIVILEGE``; and ``DATA_PLATFORM_TARGETS``, which, when
+        set, gives the client a :class:`~data_platform_access.router.Router` whose targets are
+        read from the same environment when a location is read (see :mod:`~data_platform_
+        access.targets`). Empty values count as unset. Credentials are never read here: the R2
+        archive's are resolved by connectors' ``curated-read`` role, from the same environment,
+        when the archive is first needed. A setting that is missing or invalid raises
+        data-platform-core's ``ConfigurationError``, which names it and never shows its value.
+        The raw transport is selected in code only.
         """
         settings = os.environ if environ is None else environ
         chosen = policy if policy is not None else _setting(settings, POLICY_VARIABLE)
@@ -701,6 +782,9 @@ class DataClient:
             raw_transport=raw_transport,
             policy=DEFAULT_POLICY if chosen is None else chosen,
             require_least_privilege=_flag(settings, LEAST_PRIVILEGE_VARIABLE),
+            router=None
+            if _setting(settings, TARGETS_VARIABLE) is None
+            else Router(Targets(environ)),
         )
 
     @property
@@ -733,8 +817,62 @@ class DataClient:
         """Whether an archive credential broader than the read-only one is refused."""
         return self._require_least_privilege
 
+    @property
+    def router(self) -> Router | None:
+        """The router of placement catalogues' tables, or ``None`` (the cache only)."""
+        return self._router
+
     def _session(self, policy: Policy | str | None) -> _Session:
         return _Session(self, require_supported(self._policy if policy is None else policy))
+
+    def _cached(self, kind: EntryKind, version: str) -> bool:
+        path = self._cache.path(kind, version)
+        return path.exists() or path.is_symlink()
+
+    def _call(self, policy: Policy | str | None, version: object) -> _Session:
+        """The session of one load or stream, decided without reading anything.
+
+        Routed when the cache holds ``version`` as a placement catalogue. Pending (routed until
+        :meth:`_recognise` asks the archive) for a client with a router and an archive, under
+        ``canonical``, ``preferred`` and ``remote``, when the cache holds the version as no
+        catalogue. Otherwise a v1 or v2 session, under a policy this version supports for them.
+        """
+        selected = parse_policy(self._policy if policy is None else policy)
+        if (
+            selected not in ROUTED_POLICIES
+            or not isinstance(version, str)
+            or _SHA256.fullmatch(version) is None
+        ):
+            return _Session(self, require_supported(selected))
+        if self._cached(EntryKind.CATALOGUE_V4, version):
+            return _Session(self, selected, routed=True)
+        known = any(self._cached(kind, version) for kind, _ in _CATALOGUES)
+        if self._router is None or self._archive is None or selected not in _PROBED or known:
+            return _Session(self, require_supported(selected))
+        return _Session(self, selected, routed=True, pending=True)
+
+    def _recognise(self, session: _Session, version: str, provider: str | None) -> _Session:
+        """Settle a pending session, after every argument is checked; check ``remote``'s provider.
+
+        One read of ``catalog/v4/<version>.json`` from the archive: when it holds the object, the
+        version is a placement catalogue (verified into the cache); when it holds none, the
+        version is a v1 or v2 one, read as before through the archive store already opened.
+        """
+        if session.pending:
+            try:
+                session.resolve(EntryKind.CATALOGUE_V4, version, None)
+            except ResolutionError as error:
+                if not isinstance(error.__cause__, FileNotFoundError):
+                    raise
+                plain = _Session(self, require_supported(session.policy))
+                plain.adopt(session)
+                return plain
+            session.pending = False
+        if session.routed and session.policy is Policy.REMOTE and provider is None:
+            raise ValueError(
+                "The remote policy reads the one location the call names: give its provider ID."
+            )
+        return session
 
     # Discovery.
 
@@ -895,6 +1033,13 @@ class DataClient:
                 policy=session.policy,
                 locations=(self._cache.location(EntryKind.CATALOGUE_V3),),
             )
+        if self._cached(EntryKind.CATALOGUE_V4, version):
+            raise ResolutionError(
+                f"The catalogue {version} is a placement (version 4) catalogue: its tables are "
+                "read with load and stream. Nothing was fetched.",
+                policy=session.policy,
+                locations=(self._cache.location(EntryKind.CATALOGUE_V4),),
+            )
         cached = session.resolve(kind, version, None)
         payload = _verified_bytes(session, kind, cached.path, version, None)
         try:
@@ -954,6 +1099,150 @@ class DataClient:
         cached = session.resolve(EntryKind.PARQUET, entry.parquet_sha256, entry.size_bytes)
         return entry, cached
 
+    @staticmethod
+    def _base(session: _Session, base: BaseCatalogue) -> Sequence[TableEntry]:
+        """The entries of a placement catalogue's base, read verified: cache, then archive."""
+        kind = EntryKind.CATALOGUE_V1 if base.schema_version == 1 else EntryKind.CATALOGUE_V2
+        version = base.catalog_sha256
+        cached = session.resolve(kind, version, None)
+        payload = _verified_bytes(session, kind, cached.path, version, None)
+        try:
+            return parse_manifest(payload, version)
+        except (ValueError, RegistryError) as error:
+            raise ResolutionError(
+                f"The base catalogue {version} is not a catalogue the lakehouse reads "
+                f"({type(error).__name__}).",
+                policy=session.policy,
+                locations=session.locations(kind),
+                cause=error,
+            ) from error
+
+    def _placement(self, session: _Session, dataset: str, version: str) -> Placement:
+        """The table's placement in the placement catalogue ``version``, read verified."""
+        kind = EntryKind.CATALOGUE_V4
+        cached = session.resolve(kind, version, None)
+        payload = _verified_bytes(session, kind, cached.path, version, None)
+        try:
+            catalogue = placements.parse(payload, version, lambda base: self._base(session, base))
+        except PlacementError as error:
+            raise ResolutionError(
+                f"The placement catalogue {version} was refused: {error}",
+                policy=session.policy,
+                locations=session.locations(kind),
+                cause=error,
+            ) from error
+        placement = catalogue.placement(dataset)
+        if placement is None:
+            raise ResolutionError(
+                f"The placement catalogue {version} holds no table {dataset}; another version "
+                "is never tried.",
+                policy=session.policy,
+                locations=session.locations(kind),
+            )
+        return placement
+
+    def _artifact_reader(
+        self, router: Router, location: Location, policy: Policy, locations: tuple[str, ...]
+    ) -> ArtifactReader:
+        """Build the reader of one location, from its provider's local target setting."""
+        try:
+            reader = router.targets.open(
+                location, require_least_privilege=self._require_least_privilege
+            )
+        except TargetRefused as error:
+            raise PolicyRefused(
+                f"{location.label.capitalize()} is refused: {error} Nothing was requested.",
+                policy=policy,
+                locations=locations,
+            ) from error
+        except TargetError as error:
+            raise ResolutionError(
+                f"{location.label.capitalize()} has no usable target on this machine: {error} "
+                "Nothing was requested.",
+                policy=policy,
+                locations=locations,
+                cause=error,
+            ) from error
+        if not isinstance(reader, ArtifactReader):
+            raise ResolutionError(
+                f"The reader of {location.label} does not open Parquet artifacts.",
+                policy=policy,
+                locations=locations,
+            )
+        return reader
+
+    def _placed(
+        self,
+        session: _Session,
+        dataset: str,
+        version: str,
+        needed: Sequence[str],
+        provider: str | None,
+    ) -> tuple[TableEntry, CachedEntry, RetrievalMetadata]:
+        """Read one table of a placement catalogue: the cache, then where the router says."""
+        placement = self._placement(session, dataset, version)
+        entry = placement.entry
+        self._check_columns(session, entry, needed)
+        policy = session.policy
+        sha256, size = entry.parquet_sha256, entry.size_bytes
+        cache_location = self._cache.location(EntryKind.PARQUET)
+        request = Request(
+            dataset_id=dataset,
+            catalog_sha256=version,
+            policy=policy,
+            size_bytes=size,
+            cached=self._cached(EntryKind.PARQUET, sha256),
+            provider_id=provider,
+        )
+        if self._router is None and not request.cached and policy is not Policy.OFFLINE:
+            raise ResolutionError(
+                f"The table {dataset} at {version} is not in the cache, and this client has no "
+                "router to read a placement catalogue's locations; nothing was requested.",
+                policy=policy,
+                locations=(cache_location,),
+            )
+        router = _CACHE_ONLY if self._router is None else self._router
+        route = router.route(request, placement, cache_location=cache_location)
+        chosen: Location | None = None
+        least_privilege: bool | None = None
+        if route.from_cache:
+            cached = self._cache.resolve_routed(EntryKind.PARQUET, sha256, size, policy=policy)
+        else:
+            readers: dict[str, ArtifactReader] = {}
+
+            def attempt(location: Location) -> CachedEntry:
+                locations = (cache_location, location.label)
+
+                @contextmanager
+                def opener() -> Iterator[tuple[int, BinaryIO]]:
+                    reader = self._artifact_reader(router, location, policy, locations)
+                    readers[location.provider_id] = reader
+                    with reader.open_artifact(sha256) as (length, stream):
+                        yield length, stream
+
+                fetcher = Fetcher(location.label, opener)
+                return self._cache.resolve_routed(
+                    EntryKind.PARQUET, sha256, size, policy=policy, fetcher=fetcher
+                )
+
+            chosen, cached = router.read(route, attempt, cache_location=cache_location)
+            least_privilege = readers[chosen.provider_id].least_privilege
+        from_cache = cached.from_cache
+        metadata = RetrievalMetadata(
+            dataset_id=dataset,
+            catalog_sha256=version,
+            artifact_sha256=sha256,
+            size_bytes=size,
+            policy=policy,
+            provider_id=LOCAL_PROVIDER if chosen is None or from_cache else chosen.provider_id,
+            role=ROLE if chosen is None or from_cache else chosen.role,
+            transport="cache" if chosen is None or from_cache else "archive",
+            from_cache=from_cache,
+            verified=True,
+            least_privilege=None if chosen is None or from_cache else least_privilege,
+        )
+        return entry, cached, metadata
+
     def describe(
         self, dataset: str, *, version: str, policy: Policy | str | None = None
     ) -> dict[str, object]:
@@ -973,6 +1262,7 @@ class DataClient:
         filters: Sequence[Filter] = (),
         output: Output = "arrow",
         policy: Policy | str | None = None,
+        provider: str | None = None,
     ) -> Retrieved[Any]:
         """Load one table at one version, verified, as ``output``.
 
@@ -980,11 +1270,15 @@ class DataClient:
         projects and ``filters`` select rows (see :mod:`~data_platform_access.outputs`);
         ``output="path"`` returns the verified cache file itself and takes neither. The
         arguments, and the output's extra, are checked before anything is read; the columns
-        and the size before the table is fetched.
+        and the size before the table is fetched. A placement catalogue's table (``version``
+        its identity) is read through the router, under ``offline``, ``canonical``,
+        ``preferred`` or ``remote``; ``provider`` names the one location ``remote`` reads, and
+        is given under ``remote`` only.
         """
-        session = self._session(policy)
+        session = self._call(policy, version)
         _dataset(dataset, session.policy)
         _version(version, session.policy)
+        _check_provider(provider, session.policy)
         selected = outputs.check_columns(columns)
         conditions = outputs.check_filters(filters)
         chosen = outputs.check_output(output)
@@ -993,10 +1287,13 @@ class DataClient:
                 "The path output is the whole verified file: it takes no columns or filters."
             )
         outputs.require(chosen)
-        entry, cached = self._table(
-            session, dataset, version, outputs.referenced(selected, conditions)
-        )
-        metadata = self._metadata(session, entry, cached)
+        needed = outputs.referenced(selected, conditions)
+        session = self._recognise(session, version, provider)
+        if session.routed:
+            entry, cached, metadata = self._placed(session, dataset, version, needed, provider)
+        else:
+            entry, cached = self._table(session, dataset, version, needed)
+            metadata = self._metadata(session, entry, cached)
         if chosen == "path":
             return Retrieved(cached.path, metadata)
         payload = _verified_bytes(
@@ -1024,24 +1321,30 @@ class DataClient:
         columns: Sequence[str] = (),
         batch_size: int = outputs.DEFAULT_BATCH_SIZE,
         policy: Policy | str | None = None,
+        provider: str | None = None,
     ) -> Retrieved[Iterator[Any]]:
         """Load one table at one version, verified, as an iterator of Arrow record batches.
 
         The whole table is verified before the first batch: the iterator converts verified
-        bytes held in memory and reads nothing else.
+        bytes held in memory and reads nothing else. ``version`` and ``provider`` are as in
+        :meth:`load`.
         """
-        session = self._session(policy)
+        session = self._call(policy, version)
         _dataset(dataset, session.policy)
         _version(version, session.policy)
+        _check_provider(provider, session.policy)
         selected = outputs.check_columns(columns)
         size = outputs.check_batch_size(batch_size)
-        entry, cached = self._table(session, dataset, version, selected)
+        session = self._recognise(session, version, provider)
+        if session.routed:
+            entry, cached, metadata = self._placed(session, dataset, version, selected, provider)
+        else:
+            entry, cached = self._table(session, dataset, version, selected)
+            metadata = self._metadata(session, entry, cached)
         payload = _verified_bytes(
             session, EntryKind.PARQUET, cached.path, entry.parquet_sha256, entry.size_bytes
         )
-        return Retrieved(
-            outputs.iter_batches(payload, selected, size), self._metadata(session, entry, cached)
-        )
+        return Retrieved(outputs.iter_batches(payload, selected, size), metadata)
 
     def resolve_contract(
         self, path: Path, *, policy: Policy | str | None = None

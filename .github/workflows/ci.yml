@@ -465,7 +465,79 @@ jobs:
 
           check_partitions()
 
-          # A7 placements, targets and router: no extra.
+          # A7 placements, targets and router: no extra. From the installed wheel: a placement
+          # catalogue encoded, read back and refused with a host as its provider; the router's
+          # policies and the object-storage reader installed; and an offline client with a
+          # target over an empty cache, which builds no target and reads nothing (NotInCache).
+          def check_placements():
+              import io
+              import tempfile
+
+              from data_platform_access import placements
+              from data_platform_access.cache import EntryKind
+              from data_platform_access.client import DataClient
+              from data_platform_access.errors import (
+                  NotInCache,
+                  PolicyNotSupported,
+                  ResolutionError,
+              )
+              from data_platform_access.policy import ROUTED_POLICIES, SUPPORTED_POLICIES, Policy
+              from data_platform_access.router import Health, Router
+              from data_platform_access.targets import Targets, reader_for
+
+              assert SUPPORTED_POLICIES == {Policy.OFFLINE, Policy.CANONICAL}
+              assert Policy.PREFERRED in ROUTED_POLICIES and Policy.LOCAL not in ROUTED_POLICIES
+              spec = reader_for("s3", "parquet")
+              assert spec is not None and spec.capability.value == "object-storage"
+              assert Router(Targets({})).health("example-a") is Health.UNKNOWN
+              sha256 = "a" * 64
+              receipt = placements.Receipt("parquet_sha256", sha256, "b" * 64)
+              location = placements.Location("example-a", "s3", "parquet", "canonical", receipt)
+              table = placements.TablePlacement("example.counts", sha256, (location,))
+              base = placements.BaseCatalogue("catalog/v2", "c" * 64)
+              payload = placements.encode(base, [table])
+              identity = placements.identity_of(payload)
+              assert placements.encode(base, [table]) == payload
+              assert placements.read_manifest(payload, identity).tables == (table,)
+              forged = payload.replace(b'"example-a"', b'"example.invalid"')
+              try:
+                  placements.read_manifest(forged, placements.identity_of(forged))
+              except placements.PlacementError as error:
+                  assert "example.invalid" not in str(error)
+              else:
+                  raise AssertionError("a host was accepted as a provider")
+              with tempfile.TemporaryDirectory() as directory:
+                  settings = {
+                      "DATA_PLATFORM_CACHE_DIR": directory,
+                      "DATA_PLATFORM_POLICY": "offline",
+                      "DATA_PLATFORM_TARGETS": "example-a",
+                      "DATA_PLATFORM_TARGET_EXAMPLE_A": "local:" + directory,
+                  }
+                  client = DataClient.from_env(settings)
+                  assert client.router is not None
+                  stream = io.BytesIO(payload)
+                  client.cache.store(EntryKind.CATALOGUE_V4, identity, len(payload), stream)
+                  try:
+                      client.load("example.counts", version=identity)
+                  except NotInCache:
+                      pass
+                  else:
+                      raise AssertionError("an offline miss returned a table")
+                  try:
+                      client.describe("example.counts", version=identity)
+                  except ResolutionError:
+                      pass
+                  else:
+                      raise AssertionError("a placement catalogue was described")
+                  try:
+                      client.load("example.counts", version=identity, policy="hybrid")
+                  except PolicyNotSupported:
+                      pass
+                  else:
+                      raise AssertionError("hybrid was not refused")
+
+
+          check_placements()
 
           print(f"{extra}: checked {len(names) + 1} modules from {location}")
           PY

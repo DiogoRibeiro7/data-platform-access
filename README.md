@@ -24,8 +24,9 @@ Parts of the code are being extracted from
 one pull request per area ([below](#modules)); [PROVENANCE.md](PROVENANCE.md) lists the source
 commit, the original path of every file and what changed. The cache, the policies, results
 and errors (A1), the registry transport (A2), the contracts (A3), the client (A4), the
-raw-file facade (A5) and partitioned tables (A6) are here; the subsections still marked
-"Planned" have not arrived. Its design and the migration it belongs to are described in the
+raw-file facade (A5), partitioned tables (A6) and placements, targets and the router (A7) are
+here; the subsections still marked "Planned" have not arrived. Its design and the migration it
+belongs to are described in the
 [data-platform-lab architecture records](https://github.com/DiogoRibeiro7/data-platform-lab/tree/main/docs/architecture),
 the retrieval policies and the cache in
 [ADR 0006](https://github.com/DiogoRibeiro7/data-platform-lab/blob/main/docs/architecture/adr/0006-retrieval-policies-and-cache.md).
@@ -509,13 +510,166 @@ sizes DuckDB produced replaced by names.
 
 ### A7: placements, targets and router
 
-Planned.
+Where the tables of an accepted version are, and which of those locations a read may use
+([ADR 0005](https://github.com/DiogoRibeiro7/data-platform-lab/blob/main/docs/architecture/adr/0005-catalogue-and-registry-authority.md)
+and [ADR 0006](https://github.com/DiogoRibeiro7/data-platform-lab/blob/main/docs/architecture/adr/0006-retrieval-policies-and-cache.md)).
+A **placement catalogue** (catalogue schema version 4, `catalog/v4/<sha256>.json`) names a v1 or
+v2 base catalogue by its full SHA-256 and lists, for every table of that base, the locations that
+hold it. Its own SHA-256 is a new catalogue identity, pinned like any other. It copies none of the
+base's entries: the base, its identity and bytes, the v1 and v2 key layouts and the lakehouse's
+parsers are unchanged, and adding, removing or moving a location makes a new placement identity
+over the same table hashes. `load` and `stream` take a placement identity as `version`; the
+**router** chooses the location under the call's policy, and **targets** turn a location's logical
+provider ID into something that can read it, from local settings only.
 
 | Module | Contents | Extra |
 |---|---|---|
-| `data_platform_access.placements` | the locations of each accepted version, each with its publication receipt | none |
-| `data_platform_access.targets` | provider settings for each location, from the environment | none |
-| `data_platform_access.router` | the choice of location under a policy | none |
+| `data_platform_access.placements` | `encode(base, tables) -> bytes`, pure and deterministic; `read_manifest(raw, identity) -> PlacementManifest`, `bind(manifest, entries) -> PlacementCatalogue` and `parse(raw, identity, base) -> PlacementCatalogue`; `BaseCatalogue`, `TablePlacement`, `Location`, `Receipt`, `Placement`; `identity_of`, `key`, `logical_name`; `PlacementError` | none |
+| `data_platform_access.targets` | `Targets(environ=None)`: `providers()`, `setting(provider_id)`, `open(location, *, require_least_privilege=False)`; the readers' extension point, keyed by engine and format (`READERS`, `ReaderSpec`, `register_reader`, `reader_for`), with the object-storage reader of Parquet artifacts (`ObjectStoreReader`, `ArtifactReader`); `TargetError`, `TargetRefused` | none |
+| `data_platform_access.router` | `Router(targets=None, *, health=None, measurements=(), large_read_bytes=LARGE_READ_BYTES)`: `route(request, placement, *, cache_location) -> Route` and `read(route, attempt, *, cache_location)`; `Request`, `Route`, `Assessed`, `Health` | none |
+| `data_platform_access.client` | `DataClient(..., router=None)` and `DataClient.router`; `load` and `stream` take a placement identity as `version`, and `provider=` under `remote`; `from_env` gives the client a router when `DATA_PLATFORM_TARGETS` is set | none |
+
+A7 also adds `ROUTED_POLICIES` and `require_routed` to `policy`, `EntryKind.CATALOGUE_V4` and
+`Cache.resolve_routed` to `cache`, and `QuotaRefused` (a `PolicyRefused`) to `errors`.
+
+```python
+from data_platform_access.cache import CacheConfig
+from data_platform_access.client import ArchiveLocation, DataClient
+from data_platform_access.router import Health, Router
+from data_platform_access.targets import Targets
+
+router = Router(
+    Targets(),  # the targets of DATA_PLATFORM_TARGETS, read when a location is first opened
+    health={"example-a": Health.DEGRADED},  # every other provider's health is unknown
+    measurements=[],  # the deployment's quota measurements: none, so every quota is unknown
+)
+client = DataClient(
+    cache=CacheConfig.from_env(),
+    archive=ArchiveLocation.r2(),
+    router=router,
+)
+pinned = "<the placement catalogue's full SHA-256>"
+result = client.load("example.counts", version=pinned)  # the canonical location
+result = client.load("example.counts", version=pinned, policy="preferred")
+result = client.load("example.counts", version=pinned, policy="remote", provider="example-b")
+(record,) = result.records  # provider_id and role of the location read; transport "archive"
+```
+
+A placement catalogue is the lakehouse's canonical JSON of exactly this shape (each table in
+dataset order, its canonical location first, then by provider):
+
+```json
+{"base": {"catalog_sha256": "<64 hex>", "namespace": "catalog/v2"},
+ "schema_version": 4,
+ "tables": [{"dataset_id": "example.counts", "parquet_sha256": "<64 hex>",
+             "locations": [{"engine": "s3", "format": "parquet", "provider_id": "example-a",
+                            "receipt": {"parquet_sha256": "<64 hex>", "reference": "<64 hex>"},
+                            "role": "canonical"}]}]}
+```
+
+A location has exactly a `provider_id`, an `engine`, a `format` (logical names: lowercase words of
+letters and digits joined by hyphens), a `role` (`canonical` or `serving`) and a `receipt`: the
+hash an independent verification found, named by what it verified, and a `reference`, the SHA-256
+of the receipt record. Each table has exactly one canonical location, of format `parquet`, whose
+receipt is its Parquet artifact's SHA-256 (`TableEntry.parquet_sha256` of the base entry). ADR
+0005 asks a serving copy's receipt to equal the table's canonical content hash (core's
+`canonical_sha256` over its rows, which connectors' publication ledgers record as
+`content_sha256`); neither a v1 nor a v2 catalogue records that hash (`TableEntry` has
+`parquet_sha256`, `vintage_sha256` and, for v1, `model_sql_sha256`; `generic_details` the v2
+curation's input hashes), so a `content_sha256` receipt cannot be verified and is refused. What
+can be verified is supported: a serving copy of the Parquet artifact itself, whose receipt is the
+artifact's SHA-256 and whose bytes every read verifies again. Serving copies in other engines and
+formats (A8 to A10) need a base that records the content hash.
+
+**Targets.** A location never names where it is; a machine does, in its environment, read when a
+location is first opened and never before:
+
+| Variable | Meaning |
+|---|---|
+| `DATA_PLATFORM_TARGETS` | the providers this machine has targets for, as provider IDs separated by commas; a provider it does not list has none |
+| `DATA_PLATFORM_TARGET_<PROVIDER>` | the target of one listed provider (`example-a` is `DATA_PLATFORM_TARGET_EXAMPLE_A`): `local:<directory>`, an existing directory laid out as the curated archive (`parquet/v1/<sha256>.parquet`), never created; `s3:curated-read`, connectors' `curated-read` role resolved from the environment as the R2 archive's is; or `s3:curated-read:<PREFIX>`, the same role from the variables that start with `PREFIX` (`EXAMPLE_B_DPL_CURATED_BUCKET` and so on), so that two providers can be two buckets |
+
+A target names a kind, a role, a settings prefix or a path, never a credential. Errors name the
+variables to fix, never a value; a location is named by its logical names only (`location
+example-a (canonical, s3/parquet)`), and the metadata by its provider ID and role.
+
+**The policies.**
+
+- `offline`: the verified cache only. A miss is `NotInCache`; no health, quota, target or store is
+  consulted or built.
+- `canonical`: the cache, then the table's one canonical location. If it is refused or fails, the
+  call fails, and nothing else is tried.
+- `preferred`: the cache, then any listed location (each has its own matching receipt, or the
+  catalogue would not have been read): healthy before degraded before unknown, then by quota
+  headroom, then in the catalogue's order. It moves to the next only after a location failed (an
+  error reading it, or bytes that do not verify); never to another version, the archive's copy or
+  the registry. A refusal of the client's own (least privilege, the cache's limits) stops it.
+- `remote`: the cache, then only the location the call names with `provider=`.
+- `local` and `hybrid`: `PolicyNotSupported`, never replaced by another policy.
+
+A version is recognised as a placement catalogue when the cache holds it as one or, for a client
+with a router and an archive, under `canonical`, `preferred` and `remote`, when the archive does:
+one read of `catalog/v4/<sha256>.json`, skipped for a version the cache holds as another
+catalogue, and an archive without it means a v1 or v2 version, read exactly as before through the
+store already opened. The placement catalogue and its base are read from the cache, then the
+archive, under the call's policy, verified, parsed and bound: every table of the base and only
+those, with the base's Parquet SHA-256s. `preferred` and `remote` remain `PolicyNotSupported` for
+v1 and v2 versions, the client's default policy is `offline` or `canonical`, and `describe`,
+`list`, `search`, `versions`, `resolve_contract` and `tables.partitions` do not read placement
+catalogues (`describe` refuses a cached one). A client without a router reads a placement
+catalogue's tables from the cache only.
+
+**Gates.** On a miss, a location is read only if it passes, in this order: a reader is installed
+for its engine and format; its provider, if registered with connectors' `install_providers`, is
+not `inactive` and does not document the reader's capability as `unsupported`; its health is not
+`unavailable` (health is an input, a mapping or a callable; the default is `unknown`, which is not
+healthy); and its quota allows the read. Quotas are connectors' `assess` over the measurements the
+deployment supplies (none by default) and core's threshold policy: at or above 95% of any quota a
+non-essential read is refused (research reads are not essential), at or above 85% a large one
+(16 MiB or more, `LARGE_READ_BYTES`), and a large read needs every quota measured below 85%:
+unknown usage is unknown, never zero, and a lower bound or estimate does not establish capacity;
+a provider that is not registered has unknown usage. A refusal by quota is `QuotaRefused`, naming
+the policy, the provider and the reason. The router never registers, activates or changes a
+provider, and never raises a quota.
+
+**What it guarantees**, each tested in [`tests/test_placements.py`](tests/test_placements.py),
+[`tests/test_targets.py`](tests/test_targets.py), [`tests/test_router.py`](tests/test_router.py),
+[`tests/test_client_placements.py`](tests/test_client_placements.py) and Scenarios G, H and I:
+
+- **No silent fallback.** No other location unless the policy allows it and that location is
+  listed with its own receipt; never the archive's copy of a table, an upstream source or the
+  registry.
+- **No version substitution.** Identities are full SHA-256s; a placement catalogue whose bytes do
+  not hash to its identity, whose base is in the wrong namespace or does not resolve, or whose
+  table hash disagrees with its base is refused, and no other version is tried.
+- **No unverified serving copy.** A location without a receipt that matches its base table is
+  refused when the catalogue is read, and every location's bytes are verified into the cache by
+  their Parquet SHA-256 before they are returned.
+- **No endpoint or account data.** A location has exactly its five keys, of logical names; values
+  shaped like URLs, hosts, buckets, paths, e-mail addresses, account, project or key identifiers
+  are refused, and no message shows a refused value.
+- **Lazy targets.** Making a router or targets reads no setting; `offline` and cache hits build
+  nothing, and a target is built only for the location being read.
+- **Gates.** Quota at or above each threshold refuses as above; unknown is neither zero nor
+  healthy.
+- **Clean errors.** Every failure names the policy and every location tried, keeps the underlying
+  error as `__cause__`, and shows no credential, host, bucket, directory, signed URL or query
+  string.
+- **v1 and v2 unchanged.** Their reads, metadata and the Scenario A, E and J goldens are as before;
+  the metadata of a placement read is the same `RetrievalMetadata` (schema version 1), with the
+  placement identity as `catalog_sha256` and the chosen location's provider ID and role.
+
+**Scenarios G, H and I** ([`tests/acceptance/`](tests/acceptance)), with the network guard
+allowing nothing and local directories as providers P1 and P2. G: three placements of one base
+(P1; P1 and a serving P2; P2 canonical and a serving P1) are three identities over the same table
+hashes; the same research call with each pin returns identical bytes, the old pin still reads P1
+(with or without P2), and only the pin changes in the metadata. H: with P1 losing the object or
+reported unavailable, `canonical` fails naming the policy and P1; `preferred` reads P2 when the
+pinned placement lists it with its own receipt, and fails when it does not, or when P2's bytes do
+not verify; no case reads another version (the archive holds one), the archive's copy or the
+registry. I: quotas at and above 85% and 95%, unknown and lower-bound usage and an unregistered
+provider refuse as above, under `canonical`, `preferred` and `remote`; cached tables are served
+under `canonical` and `offline` without consulting the quota; nothing is activated.
 
 ## Installation
 
