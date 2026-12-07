@@ -5,6 +5,25 @@ All notable changes to this package are recorded here. Versions follow semantic 
 
 ## [Unreleased]
 
+<!-- A11 project layout: raw -->
+
+### Added
+
+- `raw.ProjectLayout(project, flat=False)` and `RawFiles.materialise(..., layout=None)`. With a
+  layout, every file of every contract goes to `<project>/data/<dataset>/<relative>` (its
+  registry path below `datasets/<dataset>`), or to `<project>/data/<name>` when `flat`, instead
+  of its contract's own `target`, so a project can read a shared contract whose target names
+  another project. Only destinations move: the datasets, pins, sizes and registry paths are the
+  contracts', the report and metadata keep their shape, and the cache and transports are
+  unchanged, so nothing is downloaded twice. Refused before anything is requested or written,
+  with a `ResolutionError` naming the contract and the file by position: a local alias, a
+  destination that would leave the workspace, and two files at one destination, compared without
+  case, with different pins. A project that is not one path segment that POSIX and Windows both
+  keep as given (ASCII letters, digits, `-`, `_` and `.`; no trailing `.`; no Windows device
+  name) is refused when the layout is made. Without a layout nothing changes. Scenario J gains
+  a shared contract read in a project's layout, then `offline` from its workspace and the
+  cache.
+
 ### Changed
 
 - Requires `data-platform-lakehouse` 0.2.0, which requires `data-platform-connectors` 0.2.0, so

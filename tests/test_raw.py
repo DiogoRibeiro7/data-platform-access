@@ -3,7 +3,8 @@
 Policies and the explicit transport; no silent version substitution; the strict URL check of
 every contract; limits before any fetch; no switch after a failure, with nothing partial
 published; every byte verified; corrupt cache entries failing closed; atomic writes; the
-retrieval metadata; and the errors, which wrap the lower layers' with the cause kept. Every test
+retrieval metadata; the errors, which wrap the lower layers' with the cause kept; and a project
+layout, which moves destinations only and refuses what it cannot place. Every test
 runs inside the network guard with nothing allowed: the registry is played by A2's
 ``FakeOpener`` and the mirror by an in-memory S3 client behind the real ``S3BlobStore``.
 """
@@ -40,7 +41,7 @@ from data_platform_access.errors import (
     VerificationFailed,
 )
 from data_platform_access.policy import Policy
-from data_platform_access.raw import RawFiles, RawTransportFactory
+from data_platform_access.raw import ProjectLayout, RawFiles, RawTransportFactory
 from data_platform_access.result import Retrieved
 from data_platform_access.transports.registry import (
     RegistryRefused,
@@ -747,3 +748,389 @@ def test_errors_never_show_a_credential_or_a_query_string(
         files.materialise([path], workspace)
     assert token not in str(raised.value)
     assert isinstance(raised.value, ValueError)
+
+
+# A project layout ---------------------------------------------------------------------------------
+
+
+OTHER = "other-example"
+"""A second example dataset."""
+STUDY = "example-study"
+"""The example project whose layout the files are placed in."""
+
+
+def _placed(
+    path: Path,
+    files: Sequence[tuple[str, bytes]],
+    *,
+    dataset: str = DATASET,
+    target: str = "elsewhere/data",
+    commit: str = COMMIT,
+    alias: Callable[[str], str] = lambda name: name,
+) -> Path:
+    """Write a contract of ``files`` (registry path below ``dataset``, bytes).
+
+    Each file's local path is its registry path, as a project layout requires, unless ``alias``
+    gives it another.
+    """
+    document = {
+        "schema_version": 1,
+        "dataset": dataset,
+        "layer": "canonical",
+        "repository": "DiogoRibeiro7/data",
+        "commit": commit,
+        "record": f"datasets/{dataset}/metadata.yaml",
+        "target": target,
+        "files": [
+            {
+                "path": alias(name),
+                "url": _url(name, commit=commit, dataset=dataset),
+                "sha256": _sha(payload),
+                "bytes": len(payload),
+            }
+            for name, payload in files
+        ],
+    }
+    path.write_bytes(json.dumps(document).encode("utf-8"))
+    return path
+
+
+def _placed_served(
+    files: Sequence[tuple[str, bytes]], *, dataset: str = DATASET, commit: str = COMMIT
+) -> dict[str, bytes]:
+    return {_url(name, commit=commit, dataset=dataset): payload for name, payload in files}
+
+
+def _tree(root: Path) -> dict[str, bytes | None]:
+    """Every file and directory below ``root``: a file's bytes, ``None`` for a directory."""
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes() if path.is_file() else None
+        for path in sorted(root.rglob("*"))
+    }
+
+
+def _identity(report: dict[str, object]) -> list[dict[str, object]]:
+    """A report's contracts with each file's destination and transport left out."""
+    contracts: list[dict[str, Any]] = report["contracts"]  # type: ignore[assignment]
+    return [
+        {
+            **contract,
+            "files": [
+                {key: value for key, value in item.items() if key not in ("path", "transport")}
+                for item in contract["files"]
+            ],
+        }
+        for contract in contracts
+    ]
+
+
+def test_a_layout_moves_every_destination_and_nothing_else(
+    tmp_path: Path, cache: Cache, built: Built
+) -> None:
+    own = _placed(
+        tmp_path / "own.json", [("raw/a.csv", ALPHA), ("b.csv", BETA)], target=f"{STUDY}/data"
+    )
+    # Shared: its target names another project.
+    shared = _placed(
+        tmp_path / "shared.json",
+        [("reference/c.csv", GAMMA)],
+        dataset=OTHER,
+        target=f"another-study/data/{OTHER}",
+    )
+    opener = FakeOpener(
+        _placed_served([("raw/a.csv", ALPHA), ("b.csv", BETA)])
+        | _placed_served([("reference/c.csv", GAMMA)], dataset=OTHER)
+    )
+    files = RawFiles(cache, transport=RawTransportFactory.registry(opener=opener))
+    placed = tmp_path / "placed"
+    placed.mkdir()
+    result = files.materialise([own, shared], placed, layout=ProjectLayout(STUDY))
+    destinations = [
+        f"{STUDY}/data/{DATASET}/raw/a.csv",
+        f"{STUDY}/data/{DATASET}/b.csv",
+        f"{STUDY}/data/{OTHER}/reference/c.csv",
+    ]
+    assert _files(placed) == dict(zip(destinations, (ALPHA, BETA, GAMMA), strict=True))
+    assert [item["path"] for item in _report_files(result)] == destinations
+    assert registry_downloads(result.value) == len(opener.requests) == 3
+    # The default is each contract's own target. From the same cache: nothing is downloaded
+    # again, no transport is built, and the report differs only in each file's destination.
+    targets = tmp_path / "targets"
+    targets.mkdir()
+    default = files.materialise([own, shared], targets, layout=None)
+    assert _files(targets) == {
+        f"{STUDY}/data/raw/a.csv": ALPHA,
+        f"{STUDY}/data/b.csv": BETA,
+        f"another-study/data/{OTHER}/reference/c.csv": GAMMA,
+    }
+    assert len(opener.requests) == 3 and len(built.registry) == 1
+    assert default.value["cache_hits"] == 3
+    assert set(result.value) == set(default.value)
+    assert _identity(result.value) == _identity(default.value)
+    assert [item["source_path"] for item in _report_files(result)] == [
+        f"datasets/{DATASET}/raw/a.csv",
+        f"datasets/{DATASET}/b.csv",
+        f"datasets/{OTHER}/reference/c.csv",
+    ]
+    assert [
+        (record.dataset_id, record.artifact_sha256, record.size_bytes) for record in result.records
+    ] == [
+        (record.dataset_id, record.artifact_sha256, record.size_bytes) for record in default.records
+    ]
+
+
+def test_a_flat_layout_places_every_file_under_its_name(
+    tmp_path: Path, cache: Cache, workspace: Path, built: Built
+) -> None:
+    a = _placed(tmp_path / "a.json", [("raw/a.csv", ALPHA), ("reference/b.csv", BETA)])
+    # The same bytes under the same name in another dataset: one destination.
+    b = _placed(tmp_path / "b.json", [("c.csv", GAMMA), ("copy/a.csv", ALPHA)], dataset=OTHER)
+    for payload in (ALPHA, BETA, GAMMA):
+        _store(cache, payload)
+    files = RawFiles(cache, policy="offline")
+    result = files.materialise([a, b], workspace, layout=ProjectLayout(STUDY, flat=True))
+    assert _files(workspace) == {
+        f"{STUDY}/data/a.csv": ALPHA,
+        f"{STUDY}/data/b.csv": BETA,
+        f"{STUDY}/data/c.csv": GAMMA,
+    }
+    assert [(item["source_path"], item["path"]) for item in _report_files(result)] == [
+        (f"datasets/{DATASET}/raw/a.csv", f"{STUDY}/data/a.csv"),
+        (f"datasets/{DATASET}/reference/b.csv", f"{STUDY}/data/b.csv"),
+        (f"datasets/{OTHER}/c.csv", f"{STUDY}/data/c.csv"),
+        (f"datasets/{OTHER}/copy/a.csv", f"{STUDY}/data/a.csv"),
+    ]
+    assert result.value["unique_destinations"] == 3 == len(result.records)
+    assert [record.dataset_id for record in result.records] == [DATASET, DATASET, OTHER]
+
+
+ALIASES = {
+    "moved": "c.csv",
+    "renamed": "raw/other.csv",
+    "another case": "raw/C.csv",
+    "another folder": "reference/c.csv",
+}
+"""A local path for the registry path ``raw/c.csv`` that is not that path: a local alias."""
+
+
+@pytest.mark.parametrize("kind", sorted(ALIASES))
+def test_a_local_alias_is_refused_by_a_layout_before_any_request(
+    tmp_path: Path, cache: Cache, workspace: Path, built: Built, kind: str
+) -> None:
+    good = _placed(tmp_path / "good.json", [("a.csv", ALPHA)])
+    aliased = _placed(
+        tmp_path / "alias.json",
+        [("b.csv", BETA), ("raw/c.csv", GAMMA)],
+        alias=lambda name: ALIASES[kind] if name == "raw/c.csv" else name,
+    )
+    opener = FakeOpener(_placed_served([("a.csv", ALPHA), ("b.csv", BETA), ("raw/c.csv", GAMMA)]))
+    files = RawFiles(cache, transport=RawTransportFactory.registry(opener=opener))
+    with pytest.raises(ResolutionError) as raised:
+        files.materialise([good, aliased], workspace, layout=ProjectLayout(STUDY))
+    message = str(raised.value)
+    assert message.startswith(
+        "Raw contract 2 ('alias.json'), file 2: its local path is not its registry path below "
+        "its dataset, so it is a local alias"
+    )
+    assert "explicit, reviewed mapping" in message and raised.value.policy == "canonical"
+    assert "c.csv" not in message and "raw.githubusercontent.com" not in message
+    assert opener.requests == [] and built.registry == [] and _tree(workspace) == {}
+    # At the contracts' own targets, the alias is the contract's to choose.
+    files.materialise([good, aliased], workspace)
+    assert _files(workspace) == {
+        "elsewhere/data/a.csv": ALPHA,
+        "elsewhere/data/b.csv": BETA,
+        f"elsewhere/data/{ALIASES[kind]}": GAMMA,
+    }
+
+
+@pytest.mark.parametrize(
+    "project",
+    ["..", "/srv", "C:", "a/../..", "a\\..\\.."],
+    ids=["parent", "absolute", "drive", "climbing", "backslashes"],
+)
+def test_a_destination_that_would_leave_the_workspace_is_refused_before_anything_is_written(
+    tmp_path: Path, cache: Cache, workspace: Path, built: Built, project: str
+) -> None:
+    (workspace / "kept.txt").write_bytes(b"kept")
+    contract = _placed(tmp_path / "c.json", [("a.csv", ALPHA), ("b.csv", BETA)])
+    _store(cache, ALPHA)
+    layout = ProjectLayout(STUDY)
+    # As if the project's check had let the value through: the destinations are checked again.
+    object.__setattr__(layout, "project", project)
+    before = _tree(tmp_path)
+    opener = FakeOpener(_placed_served([("a.csv", ALPHA), ("b.csv", BETA)]))
+    files = RawFiles(cache, transport=RawTransportFactory.registry(opener=opener))
+    with pytest.raises(ResolutionError) as raised:
+        files.materialise([contract], workspace, layout=layout)
+    assert str(raised.value).startswith(
+        "Raw contract 1 ('c.json'), file 1: its destination in the project layout would leave "
+        "the workspace"
+    )
+    assert "a.csv" not in str(raised.value)
+    if project != "..":
+        assert project not in str(raised.value)
+    # Nothing was requested, built, cached or written, in the workspace or beside it.
+    assert opener.requests == [] and built.registry == []
+    assert _tree(tmp_path) == before
+
+
+@pytest.mark.parametrize(
+    "project",
+    [
+        # Not one segment, or characters outside the set.
+        *["", ".", "..", "a/b", "a\\b", "C:", "/srv", "a b", "café", "study\n", "a\tb"],
+        *['a"b', "a*b", "a?b", "a<b", "a>b", "a|b", "data.example.org/x"],
+        # A segment Windows would not keep as given: a trailing dot or space, a device name.
+        *["a.", "study.", "a ", "CON", "con.txt", "nul", "Aux.tar.gz", "PRN", "LPT1", "COM9"],
+        "com1.csv",
+    ],
+)
+def test_a_project_is_one_path_segment(project: str) -> None:
+    with pytest.raises(ResolutionError, match="is one path segment") as raised:
+        ProjectLayout(project)
+    assert raised.value.policy is None and raised.value.locations == ()
+    if len(project.strip()) > 2:
+        assert project.strip() not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "project",
+    ["study", "Example_Study-2", "v1.0", "v1.2", "a.b.c", "..a", "console", "COM10", "nul-x"],
+)
+def test_a_project_of_letters_digits_dashes_underscores_and_dots_is_accepted(
+    project: str,
+) -> None:
+    layout = ProjectLayout(project, flat=True)
+    assert (layout.project, layout.flat) == (project, True)
+    assert ProjectLayout(project).flat is False
+
+
+def test_a_layout_is_checked_before_anything_is_read(
+    tmp_path: Path, cache: Cache, workspace: Path
+) -> None:
+    with pytest.raises(TypeError):
+        ProjectLayout(1)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        ProjectLayout(STUDY, flat="yes")  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="A layout is a ProjectLayout"):
+        RawFiles(cache).materialise(
+            [tmp_path / "absent.json"],
+            workspace,
+            layout=STUDY,  # type: ignore[arg-type]
+        )
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ProjectLayout(STUDY).project = ".."  # type: ignore[misc]
+
+
+COLLISIONS: dict[str, tuple[bool, list[tuple[str, str, list[tuple[str, bytes]]]], str, str]] = {
+    # (flat, contracts as (dataset, commit, files), the file refused, the file it collides with)
+    "one contract": (
+        True,
+        [(DATASET, COMMIT, [("raw/a.csv", ALPHA), ("reference/a.csv", BETA)])],
+        "Raw contract 1 ('c1.json'), file 2",
+        "raw contract 1 ('c1.json'), file 1",
+    ),
+    "two contracts": (
+        True,
+        [
+            (DATASET, COMMIT, [("raw/a.csv", ALPHA)]),
+            (OTHER, COMMIT, [("c.csv", GAMMA), ("reference/a.csv", BETA)]),
+        ],
+        "Raw contract 2 ('c2.json'), file 2",
+        "raw contract 1 ('c1.json'), file 1",
+    ),
+    "without case": (
+        True,
+        [(DATASET, COMMIT, [("raw/a.csv", ALPHA)]), (OTHER, COMMIT, [("reference/A.CSV", BETA)])],
+        "Raw contract 2 ('c2.json'), file 1",
+        "raw contract 1 ('c1.json'), file 1",
+    ),
+    "the same pin in another case": (
+        True,
+        [(DATASET, COMMIT, [("raw/a.csv", ALPHA)]), (OTHER, COMMIT, [("reference/A.csv", ALPHA)])],
+        "Raw contract 2 ('c2.json'), file 1",
+        "raw contract 1 ('c1.json'), file 1",
+    ),
+    "one dataset at two commits": (
+        False,
+        [(DATASET, COMMIT, [("a.csv", ALPHA)]), (DATASET, "d" * 40, [("a.csv", BETA)])],
+        "Raw contract 2 ('c2.json'), file 1",
+        "raw contract 1 ('c1.json'), file 1",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(COLLISIONS))
+def test_two_pins_at_one_destination_of_a_layout_are_refused_before_any_request(
+    tmp_path: Path, cache: Cache, workspace: Path, built: Built, case: str
+) -> None:
+    flat, specs, refused, first = COLLISIONS[case]
+    contracts = [
+        _placed(tmp_path / f"c{index}.json", entries, dataset=dataset, commit=commit)
+        for index, (dataset, commit, entries) in enumerate(specs, 1)
+    ]
+    served: dict[str, bytes] = {}
+    for dataset, commit, entries in specs:
+        served |= _placed_served(entries, dataset=dataset, commit=commit)
+    opener = FakeOpener(served)
+    files = RawFiles(cache, transport=RawTransportFactory.registry(opener=opener))
+    with pytest.raises(ResolutionError) as raised:
+        files.materialise(contracts, workspace, layout=ProjectLayout(STUDY, flat=flat))
+    message = str(raised.value)
+    assert message.startswith(
+        f"{refused}: its destination in the project layout is the destination of {first}, "
+        "compared without case, with another pin or spelling"
+    )
+    assert ("(a flat layout keeps only each file's name)" in message) is flat
+    assert "a.csv" not in message.casefold()
+    assert opener.requests == [] and built.registry == [] and _tree(workspace) == {}
+    if flat:
+        # Placed by dataset, the same files have a destination each.
+        result = files.materialise(contracts, workspace, layout=ProjectLayout(STUDY))
+        assert result.value["unique_destinations"] == sum(len(entries) for *_, entries in specs)
+
+
+def test_a_layout_reuses_a_verified_workspace_file_and_fails_closed_on_another(
+    tmp_path: Path, cache: Cache, workspace: Path, built: Built
+) -> None:
+    contract = _placed(tmp_path / "c.json", THREE)
+    layout = ProjectLayout(STUDY)
+    placed = workspace / STUDY / "data" / DATASET
+    placed.mkdir(parents=True)
+    (placed / "a.csv").write_bytes(ALPHA)
+    opener = FakeOpener(_placed_served(THREE))
+    files = RawFiles(cache, transport=RawTransportFactory.registry(opener=opener))
+    result = files.materialise([contract], workspace, layout=layout)
+    # The file at the layout's destination is verified and reused; only the others are fetched.
+    assert result.value["workspace_reused"] == 1 and registry_downloads(result.value) == 2
+    assert _urls(opener) == [_url("b.csv"), _url("c.csv")]
+    assert result.records[0].provider_id == "workspace"
+    assert set(_files(workspace)) == {f"{STUDY}/data/{DATASET}/{name}" for name, _ in THREE}
+    # Other bytes at a destination of the layout fail closed, before any request, unchanged.
+    other = tmp_path / "other"
+    (other / STUDY / "data" / DATASET).mkdir(parents=True)
+    tampered = bytes([GAMMA[0] ^ 1]) + GAMMA[1:]
+    (other / STUDY / "data" / DATASET / "c.csv").write_bytes(tampered)
+    opener = FakeOpener(_placed_served(THREE))
+    files = RawFiles(cache, transport=RawTransportFactory.registry(opener=opener))
+    with pytest.raises(ResolutionError, match="refused before any request") as raised:
+        files.materialise([contract], other, layout=layout)
+    assert isinstance(raised.value.__cause__, RawDataError)
+    assert opener.requests == [] and _files(other) == {f"{STUDY}/data/{DATASET}/c.csv": tampered}
+
+
+def test_a_layout_publishes_only_verified_files_and_nothing_partial(
+    tmp_path: Path, cache: Cache, workspace: Path, built: Built
+) -> None:
+    tampered = bytes([GAMMA[0] ^ 1]) + GAMMA[1:]
+    opener = FakeOpener({**_placed_served(THREE), _url("c.csv"): tampered})
+    files = RawFiles(cache, transport=RawTransportFactory.registry(opener=opener))
+    with pytest.raises(VerificationFailed):
+        files.materialise(
+            [_placed(tmp_path / "c.json", THREE)], workspace, layout=ProjectLayout(STUDY)
+        )
+    assert _urls(opener) == [_url(name) for name, _ in THREE]
+    assert _tree(workspace) == {}
+    assert set(_files(cache.root(EntryKind.RAW))) == {f"sha256/{_sha(p)}" for p in (ALPHA, BETA)}
+    assert cache.usage().temporary_files == 0 and cache.verify().ok

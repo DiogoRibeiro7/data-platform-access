@@ -362,7 +362,7 @@ own, without a client.
 
 | Module | Contents | Extra |
 |---|---|---|
-| `data_platform_access.raw` | `RawFiles(cache, *, transport=None, policy=Policy.CANONICAL)`, with `resolve(sha256, size_bytes, *, policy=None) -> Retrieved[Path]` and `materialise(contracts, workspace, *, policy=None) -> Retrieved[dict[str, object]]`; `RawTransportFactory`, made by `RawTransportFactory.registry(...)` (the public registry) or `RawTransportFactory.mirror(...)` (the private raw mirror) | none |
+| `data_platform_access.raw` | `RawFiles(cache, *, transport=None, policy=Policy.CANONICAL)`, with `resolve(sha256, size_bytes, *, policy=None) -> Retrieved[Path]` and `materialise(contracts, workspace, *, policy=None, layout=None) -> Retrieved[dict[str, object]]`; `RawTransportFactory`, made by `RawTransportFactory.registry(...)` (the public registry) or `RawTransportFactory.mirror(...)` (the private raw mirror); `ProjectLayout(project, flat=False)` | none |
 
 ```python
 from pathlib import Path
@@ -415,13 +415,47 @@ true.
   transport's error (`RawDataError`, and the `JSONDecodeError` and `UnicodeDecodeError` that
   escape it, among them) keeps it as `__cause__` and names only its type.
 
+**Project layout.** By default each file goes to its contract's own `target`. With
+`layout=ProjectLayout(project)`, every file of every contract goes to
+`<project>/data/<dataset>/<relative>` instead, where `<relative>` is its registry path below
+`datasets/<dataset>`; with `ProjectLayout(project, flat=True)`, to `<project>/data/<name>`, the
+last segment of that path. So a project can read a shared contract whose `target` names the
+project that wrote it, as the Medium-Blog research projects do:
+
+```python
+from data_platform_access.raw import ProjectLayout
+
+result = files.materialise(
+    [Path("data_sources/example.json"), Path("data_sources/shared.json")],
+    Path("."),
+    layout=ProjectLayout("example-study"),
+)
+# datasets/example/raw/values.csv -> example-study/data/example/raw/values.csv
+```
+
+Only destinations move: the datasets, pins, sizes and registry paths are the contracts', the
+report and metadata keep their shape with each `path` rebased, and the cache and transport are
+the same, so nothing is downloaded twice. Every guarantee above holds unchanged. Refused before
+anything is requested or written, each with a `ResolutionError` that names the contract and the
+file by position and repeats no registry path, destination or URL: a local alias (a local path
+that is not the file's registry path below its dataset, which needs an explicit, reviewed
+mapping, not supported), a destination that would leave the workspace (absolute, on a drive, or
+with `..`), and two files at one destination, compared without case, with different pins or
+spellings (which `flat` makes possible). The `project` is one path segment that POSIX and
+Windows both keep as given: ASCII letters, digits, `-`, `_` and `.`, not ending in `.` (Windows
+would drop the dot and move the files), and not a Windows device name (`CON`, `PRN`, `AUX`,
+`NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with or without an extension, in any case);
+another is refused when the layout is made.
+
 **Scenario J** ([`tests/acceptance/test_scenario_j.py`](tests/acceptance/test_scenario_j.py)):
 a synthetic research project materialised through access instead of a checkout of the lab, with
 the network guard allowing nothing: every object downloaded once from an injected registry
 opener; a fresh workspace served by the cache with no transport built; `offline` from the cache
 alone; `NotInCache` from an empty cache; a tampered or wrong-length file failing, never cached,
 with nothing published or retried; and every URL in A2's `STRICTER` list refused before any
-request.
+request. Then a project layout: a project's own contract and a shared one, whose target names
+another project, placed in the project's layout with the same pins and counts, and `offline`
+afterwards reusing the workspace or the cache with no transport built.
 It also runs A2's frozen Medium-Blog materialisations, which download the same files here. No
 Medium-Blog code, workflow or data is used.
 

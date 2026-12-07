@@ -46,6 +46,14 @@ The rules, for both methods:
 * **Evidence.** Every result carries :class:`~data_platform_access.result.RetrievalMetadata`:
   transport ``cache``, ``registry`` or ``mirror``, ``from_cache`` set, ``verified`` true.
 
+By default each contract's files go to its own ``target``. With a :class:`ProjectLayout`,
+:meth:`RawFiles.materialise` places every file of every contract in one project's layout instead,
+so a project can read a contract whose ``target`` names another project. Only destinations move:
+the contracts are read, checked and reported as they are, and a file's destination is rebased
+after its contract passed every check and before anything is requested or written. A local alias,
+a destination outside the workspace and two pins at one destination are refused there; then the
+batch runs as without a layout, so the rules above hold unchanged.
+
 Every error is an :class:`~data_platform_access.errors.AccessError`. One that wraps the
 lakehouse's, the contract module's or a transport's exception keeps it as ``__cause__`` and names
 only its type.
@@ -56,11 +64,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
-from pathlib import Path
+from dataclasses import dataclass, replace
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import BinaryIO, Literal, cast
 
 from data_platform_connectors.object_storage.r2 import PROVIDER as R2_PROVIDER
@@ -70,6 +79,7 @@ from data_platform_lakehouse.raw.mirror import RawMirror, RawPin, RawResolver, R
 
 from data_platform_access.cache import Cache, CachedEntry, EntryKind, Fetcher
 from data_platform_access.contracts.raw import (
+    ContractFile,
     RawContract,
     read_raw_contract,
     resolve_raw_contracts,
@@ -119,6 +129,10 @@ WORKSPACE_PROVIDER = "workspace"
 
 _CONTRACT_BYTES = 4 * 1024 * 1024
 """The size within which ``contracts.raw`` reads a contract."""
+_PROJECT = re.compile(r"[A-Za-z0-9._-]+")
+"""The characters of a project layout's project, one path segment."""
+_DEVICE = re.compile(r"CON|PRN|AUX|NUL|(?:COM|LPT)[1-9]", re.IGNORECASE)
+"""A Windows device name, which a path segment may not be, with or without an extension."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -207,6 +221,131 @@ class RawTransportFactory:
         if self.name == "registry":
             return f"registry {BASE_URL}"
         return f"mirror ({StorageRole.RAW_MIRROR_READ.value} role)"
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectLayout:
+    """One research project's layout, where :meth:`RawFiles.materialise` places every file.
+
+    A file goes to ``<project>/data/<dataset>/<relative>`` in the workspace, or to
+    ``<project>/data/<name>`` when ``flat``, where ``<relative>`` is its registry path below
+    ``datasets/<dataset>`` and ``<name>`` that path's last segment. Each contract's ``target`` is
+    ignored, so a project can read a shared contract whose target names another project. Only
+    destinations move: the datasets, pins, sizes and registry paths are the contracts', and so is
+    every rule of the materialisation.
+
+    ``project`` is one path segment that POSIX and Windows both keep as given: ASCII letters,
+    digits, ``-``, ``_`` and ``.``, not ending in ``.`` (so neither ``.`` nor ``..``), and not a
+    Windows device name, with or without an extension. Another value is
+    :class:`~data_platform_access.errors.ResolutionError`, which does not repeat it.
+    """
+
+    project: str
+    flat: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.project, str):
+            raise TypeError("A project layout's project is a string.")
+        if not isinstance(self.flat, bool):
+            raise TypeError("A project layout's flat is True or False.")
+        if _unsafe_project(self.project):
+            raise ResolutionError(
+                "A project layout's project is one path segment that POSIX and Windows both "
+                "keep as given: ASCII letters, digits, '-', '_' and '.', not ending in '.', and "
+                "not a Windows device name, with or without an extension. The layout is "
+                "refused; nothing was read."
+            )
+
+
+def _unsafe_project(project: str) -> bool:
+    """Whether ``project`` is not one path segment that POSIX and Windows both keep as given.
+
+    Its characters are ASCII letters, digits, ``-``, ``_`` and ``.``, which leaves out control
+    characters, spaces and ``\\:*?"<>|``. On top of that, the segment rules of ``contracts.raw``:
+    no trailing ``.`` or space (Windows drops them, which would move the files to another folder;
+    ``.`` and ``..`` end in ``.``), and no Windows device name (``CON``, ``PRN``, ``AUX``,
+    ``NUL``, ``COM1`` to ``COM9``, ``LPT1`` to ``LPT9``), with or without an extension, in any
+    case.
+    """
+    return (
+        _PROJECT.fullmatch(project) is None
+        or project.endswith((".", " "))
+        or _DEVICE.fullmatch(project.split(".", 1)[0]) is not None
+    )
+
+
+def _escapes(destination: PurePosixPath) -> bool:
+    """Whether a destination could leave the workspace: absolute, on a drive, or with ``..``."""
+    return (
+        destination.is_absolute()
+        or PureWindowsPath(destination.as_posix()).anchor != ""
+        or any(part == ".." or ":" in part or "\\" in part for part in destination.parts)
+    )
+
+
+def _rebase(
+    layout: ProjectLayout,
+    paths: Sequence[Path],
+    contracts: Sequence[RawContract],
+    policy: Policy,
+) -> tuple[RawContract, ...]:
+    """Every contract with its files' destinations in ``layout``, and nothing else changed.
+
+    Refused, before anything is requested or written: a local alias (a destination that does
+    not end with the file's registry path below its dataset), a destination that would leave the
+    workspace, and two files at one destination, compared without case, with different pins or
+    spellings.
+    """
+    placed: dict[str, tuple[str, PurePosixPath, RawPin]] = {}
+    rebased: list[RawContract] = []
+    for index, (path, contract) in enumerate(zip(paths, contracts, strict=True), 1):
+        prefix = PurePosixPath("datasets", contract.dataset)
+        files: list[ContractFile] = []
+        for number, item in enumerate(contract.files, 1):
+            where = f"contract {index} ({shown(path.name)}), file {number}"
+            name = f"Raw {where}"
+            relative = (
+                item.source_path.relative_to(prefix)
+                if item.source_path.is_relative_to(prefix)
+                else None
+            )
+            if (
+                relative is None
+                or not relative.parts
+                or item.destination.parts[-len(relative.parts) :] != relative.parts
+            ):
+                raise ResolutionError(
+                    f"{name}: its local path is not its registry path below its dataset, so "
+                    "it is a local alias, which a project layout does not place: an alias "
+                    "needs an explicit, reviewed mapping, which is not supported. The batch is "
+                    "refused; nothing was fetched or written.",
+                    policy=policy,
+                )
+            destination = PurePosixPath(layout.project, "data")
+            if layout.flat:
+                destination /= relative.name
+            else:
+                destination = destination / contract.dataset / relative
+            if _escapes(destination):
+                raise ResolutionError(
+                    f"{name}: its destination in the project layout would leave the workspace "
+                    "(an absolute path, a drive or '..'). The batch is refused; nothing was "
+                    "fetched or written.",
+                    policy=policy,
+                )
+            key = destination.as_posix().casefold()
+            first, spelling, pin = placed.setdefault(key, (where, destination, item.pin))
+            if spelling != destination or pin != item.pin:
+                raise ResolutionError(
+                    f"{name}: its destination in the project layout is the destination of raw "
+                    f"{first}, compared without case, with another pin or spelling"
+                    + (" (a flat layout keeps only each file's name)" if layout.flat else "")
+                    + ". The batch is refused; nothing was fetched or written.",
+                    policy=policy,
+                )
+            files.append(replace(item, destination=destination))
+        rebased.append(replace(contract, files=tuple(files)))
+    return tuple(rebased)
 
 
 class _Session:
@@ -570,19 +709,25 @@ class RawFiles:
         workspace: Path,
         *,
         policy: Policy | str | None = None,
+        layout: ProjectLayout | None = None,
     ) -> Retrieved[dict[str, object]]:
         """Materialise the files of raw contracts at their destinations in ``workspace``.
 
-        ``workspace`` must exist. The value is ``resolve_raw_contracts``' report: each file's
-        transport (``workspace``, ``cache``, ``registry`` or ``r2``) and the counts
-        ``unique_destinations``, ``workspace_reused``, ``r2_downloads`` and ``cache_hits``.
-        The metadata has one record per destination, compared without case, in the order the
-        report first names it. A file reused from the workspace is recorded as transport
-        ``cache`` with provider ``workspace``: verified local bytes, no fetch.
+        ``workspace`` must exist. A file's destination is its contract's ``target`` joined with
+        its local path, or, with a ``layout``, its place in that project's layout
+        (:class:`ProjectLayout`); the contracts, pins and registry paths are the same either way.
+        The value is ``resolve_raw_contracts``' report: each file's transport (``workspace``,
+        ``cache``, ``registry`` or ``r2``) and the counts ``unique_destinations``,
+        ``workspace_reused``, ``r2_downloads`` and ``cache_hits``. The metadata has one record
+        per destination, compared without case, in the order the report first names it. A file
+        reused from the workspace is recorded as transport ``cache`` with provider
+        ``workspace``: verified local bytes, no fetch.
         """
         selected = self._selected(policy)
         if isinstance(contracts, str | bytes | os.PathLike):
             raise TypeError("contracts is a sequence of contract paths.")
+        if layout is not None and not isinstance(layout, ProjectLayout):
+            raise TypeError("A layout is a ProjectLayout, or None for each contract's target.")
         paths = tuple(_path(item, "A contract") for item in contracts)
         root = _path(workspace, "The workspace")
         if not paths:
@@ -593,11 +738,13 @@ class RawFiles:
             contract = self._read(index, path, selected)
             files.extend(self._registry_files(index, path, contract, selected))
             parsed.append(contract)
+        # Rebased after every contract passed its checks, before anything is requested or written.
+        placed = tuple(parsed) if layout is None else _rebase(layout, paths, parsed, selected)
         session = _Session(self._cache, self._transport, selected, tuple(files))
-        resolver = _Resolver(session, tuple(parsed), root)
+        resolver = _Resolver(session, placed, root)
         try:
             # The adapter has the shape of the lakehouse's resolver, which is all that is used.
-            report = resolve_raw_contracts(cast(RawResolver, resolver), tuple(parsed), root)
+            report = resolve_raw_contracts(cast(RawResolver, resolver), placed, root)
         except AccessError:
             raise
         except (ValueError, OSError) as error:
