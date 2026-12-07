@@ -1,0 +1,125 @@
+# Provenance
+
+This repository starts with a fresh history
+([ADR 0003](https://github.com/DiogoRibeiro7/data-platform-lab/blob/main/docs/architecture/adr/0003-extraction-without-history-rewrite.md)).
+Most of the package is new code; every file extracted from another repository comes from one
+commit of that repository, whose full history stays there unmodified.
+
+- Source repository: <https://github.com/DiogoRibeiro7/data-platform-lab>
+- Source commit: `d8ad4d5172dd04691b3c634fe0d9690c249b4dc3` (`main`, "Merge pull request #180
+  from DiogoRibeiro7/refactor/parquet-row-reader", 2026-12-07)
+- Licence: MIT, with the source repository's copyright notice ([LICENSE](LICENSE))
+- Depends on: `data-platform-core` `v0.2.0` and `data-platform-connectors` `v0.1.0` (with its
+  `s3` extra), which requires the same core tag. `data-platform-lakehouse` is added by the first
+  pull request that uses it, pinned by commit SHA until it is tagged.
+- Second source, for A2 only: <https://github.com/DiogoRibeiro7/Medium-Blog> (see
+  [A2](#a2-registry-transport)).
+
+Treatments:
+
+- **copied** - the file is byte-for-byte the original except on import lines, where
+  `data_platform_lab` modules became the `data_platform_core`, `data_platform_connectors`,
+  `data_platform_lakehouse` or `data_platform_access` module that the pull request's section
+  lists, and Ruff's import sorting regrouped them (they are third-party packages here);
+- **slice** - the named definitions are copied byte-for-byte from the original, in their original
+  order; the differences are listed;
+- **adapted** - derived from the original, with the changes described;
+- **new** - written for this repository;
+- **planned** - not here yet: the pull request named in the section brings it.
+
+The modules arrive in one pull request per area. Each section below belongs to one pull request,
+which replaces its own "planned" rows with what it did and adds its import mapping, tests and
+documents; no pull request edits another's section. Paths on the right are relative to the source
+repository.
+
+## A0: scaffold
+
+### Repository files
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `LICENSE` | `LICENSE` | copied unchanged (bootstrap commit) |
+| `.gitignore` | - | bootstrap commit, unchanged |
+| `README.md` | - | new (the bootstrap commit's paragraph, rewritten): purpose, principles, import direction, extras, one module subsection per planned pull request |
+| `CHANGELOG.md` | - | new: an empty `[Unreleased]` section with one marker per planned pull request |
+| `PROVENANCE.md` | - | new: this file, with one section per planned pull request |
+| `pyproject.toml` | `python/pyproject.toml` | adapted: the same Poetry, pytest, Ruff and mypy settings, Python range and `DataExcept`, `pytest`, `ruff` and `mypy` constraints; new name, and the core and connectors dependencies by Git tag. `pyarrow` is required, with connectors' constraint `>=17.0.0` (the lab gets pyarrow through pyiceberg's `pyarrow` extra, which requires it). New: the `pandas` (`>=2.2,<4.0`) and `polars` (`>=1.0,<3.0`) extras; the lab declares neither |
+| `poetry.lock` | - | new; pyarrow 26.0.1, the version in the lab's `python/poetry.lock` |
+| `.github/workflows/ci.yml` | - | new, after `data-platform-connectors`' (checks on Python 3.11 to 3.14, Linux and Windows; a clean wheel install without extras and with each of `pandas` and `polars`), with one section per planned pull request in the import check |
+| `.github/workflows/secret-scan.yml` | `.github/workflows/secret-scan.yml` | adapted, identical to `data-platform-connectors`': pinned, checksum-verified gitleaks over the commits of each change |
+| `.gitleaks.toml` | `.gitleaks.toml` | adapted: default rules only, as in `data-platform-core` and `data-platform-connectors`; the lab's allowlist covers `.env` templates, which this repository does not have |
+
+### Package: `src/data_platform_access`
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `__init__.py` | - | new: package docstring (which lists the subpackages) and `__version__` |
+| `py.typed` | - | new: PEP 561 marker |
+| `contracts/__init__.py`, `transports/__init__.py` | - | new: a one-line docstring each, nothing else |
+
+### Tests: `tests`
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `test_dependency_boundary.py` | - | new, after `data-platform-connectors`': the standard library, core, connectors, the lakehouse, DataExcept and pyarrow everywhere; pandas and polars only in the modules of their extras (`OPTIONAL_IMPORTS`, keyed by module, with one section per planned pull request); network clients (`urllib.request`, `http.client`, `requests`, `httpx`, `urllib3`, `aiohttp`) only in `transports`; boto3 only through connectors; the lab, pipelines, the registry's code, the deployment package and relative imports refused; package `__init__` modules import nothing (`INIT_IMPORTS` holds the planned exceptions) |
+| `test_package.py` | - | new, after `data-platform-connectors`': version, the core, connectors, DataExcept and pyarrow requirements, the core pin agreeing with the one connectors requires, the two extras' requirement strings, the locked pyarrow version, every module imports, with no optional library or network client loaded and with none installed |
+
+## A1: cache, policy, result and errors
+
+New code. The cache keeps the key layouts of the lab's raw and curated caches, so that existing
+caches are reused without a download.
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `src/data_platform_access/policy.py` | - | planned: new |
+| `src/data_platform_access/cache.py` | `python/src/data_platform_lab/research/raw.py`, `python/src/data_platform_lab/research/catalog.py` (cache layouts) | planned: new |
+| `src/data_platform_access/result.py` | - | planned: new |
+| `src/data_platform_access/errors.py` | - | planned: new |
+
+## A2: registry transport
+
+Adapted from the Medium-Blog research repository rather than the lab. Before any code is copied,
+its licence has to be settled: that repository's `LICENSE` is the Apache License 2.0 (GitHub's
+licence detection, checked on 2026-12-07), while this package is MIT, so a copied file keeps
+Apache-2.0 terms and notices unless the copyright holder relicenses it.
+
+| File here | Original path (Medium-Blog, commit chosen by A2) | Treatment |
+|---|---|---|
+| `src/data_platform_access/transports/registry.py` | `scripts/research_data.py` (the public-registry transport) | planned |
+| tests | `scripts/research_data_tests/test_research_data.py` | planned |
+
+## A3: contracts
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `src/data_platform_access/contracts/article.py` | `python/src/data_platform_lab/research/contracts.py` | planned |
+| `src/data_platform_access/contracts/raw.py` | `python/src/data_platform_lab/research/raw_contracts.py` | planned |
+| schema and example | `schemas/article-data-v1.schema.json`, `docs/examples/article-data.example.json` | planned |
+| tests | `python/tests/test_raw_contracts.py`, and the article-contract parts of `python/tests/test_research_catalog.py` and `python/tests/test_generic_archive.py` | planned |
+
+## A4: client
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `src/data_platform_access/client.py` | - | planned: new |
+| `src/data_platform_access/outputs.py` | - | planned: new |
+
+## A5: raw facade
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| the raw-file facade | - | planned: new |
+
+## A6: partitions
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| partition retrieval | - | planned: new |
+
+## A7: placements, targets and router
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `src/data_platform_access/placements.py` | - | planned: new |
+| `src/data_platform_access/targets.py` | - | planned: new |
+| `src/data_platform_access/router.py` | - | planned: new |
