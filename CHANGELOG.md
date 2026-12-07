@@ -5,40 +5,50 @@ All notable changes to this package are recorded here. Versions follow semantic 
 
 ## [Unreleased]
 
-<!--
-One marker per planned pull request: each records its changes below its own marker, so that
-parallel pull requests never edit the same lines. The release pull request folds the entries
-into the version's section (Added, Differs from data-platform-lab, Kept from data-platform-lab)
-and removes the markers.
--->
+<!-- A7 placements, targets and router: placements, targets, router -->
 
-<!-- A0 scaffold: packaging, CI, the dependency boundary; summarised at the release. -->
+## [0.1.0] - 2026-12-07
 
-<!-- A1 cache, policy, result and errors: policy, cache, result, errors -->
+First version: the retrieval policies and the verified cache, the public-registry transport for
+raw files, the raw-file and article-data contracts, the data client (discovery, `load`, `stream`
+and the conversions to each output), raw files by SHA-256 and by contract, and partitioned
+tables, with Scenarios A, E and J of the extraction plan as acceptance tests. It is new code that
+keeps the behaviour of `data-platform-lab` at commit `d8ad4d5172dd04691b3c634fe0d9690c249b4dc3`
+where the lab had one, the cache layouts and the contracts frozen against the lab's own code;
+only the two contract modules are copied from the lab. The public-registry transport keeps the
+behaviour of the Medium-Blog repository's, frozen by value, and copies none of its code (see
+[PROVENANCE.md](PROVENANCE.md)). Requires `data-platform-core` 0.2.0, `data-platform-connectors`
+0.1.0 with its `s3` extra and `data-platform-lakehouse` 0.1.0 without extras, each by Git tag,
+DataExcept 1.2.0 and pyarrow (>=17.0.0); pandas and polars are optional extras (`pandas`,
+`polars`). Access 0.1.0 pairs with lakehouse 0.1.0, which requires connectors 0.1.0; the move to
+connectors 0.2.0 comes with access 0.2.0, after lakehouse 0.2.0. Placements, targets and the
+router (A7) are not in this version.
 
-- Added: `policy` - `Policy` with the six names of ADR 0006, parsed by exact name only;
-  `offline` and `canonical` are implemented, and the others raise `PolicyNotSupported`, never
-  lowered to another policy.
-- Added: `cache` - `CacheConfig` (`DATA_PLATFORM_CACHE_DIR`, `DATA_PLATFORM_RAW_CACHE`,
+### Added
+
+- The `data_platform_access` package with its subpackages `contracts` and `transports`, and
+  `py.typed`; the `pandas` and `polars` extras. `tests/test_dependency_boundary.py` parses every
+  module and refuses any import outside the README's rules: pandas and polars only in the
+  modules of their extras, network clients only in `transports`, boto3 only through connectors,
+  no import of the lab, pipelines, the registry's code or the deployment package, no relative
+  import, and package `__init__` modules that import nothing. `tests/test_package.py` checks the
+  version, the requirements and extras, the core and connectors pins agreeing with connectors'
+  and the lakehouse's, the locked pyarrow and every module importing with no optional library
+  or network client loaded.
+- CI on Python 3.11 to 3.14 (Linux, and Windows at both ends), a clean wheel install without
+  extras and with each of `pandas` and `polars`, and a pinned gitleaks scan.
+- `policy`: `Policy` with the six names of ADR 0006, parsed by exact name only; `offline` and
+  `canonical` are implemented, and the others raise `PolicyNotSupported`, never lowered to
+  another policy.
+- `cache`: `CacheConfig` (`DATA_PLATFORM_CACHE_DIR`, `DATA_PLATFORM_RAW_CACHE`,
   `DATA_PLATFORM_CURATED_CACHE`, per-kind limits and a total budget) and `Cache` (`lookup`,
   `store`, `resolve`, `usage`, `verify`, `invalidate`, `stats`), with `EntryKind` and
   `Fetcher`.
-- Added: `result` - `RetrievalMetadata` (schema version 1, golden JSON) and `Retrieved[T]`.
-- Added: `errors` - `AccessError`, `NotInCache`, `VerificationFailed`, `PolicyRefused`,
+- `result`: `RetrievalMetadata` (schema version 1, golden JSON) and `Retrieved[T]`.
+- `errors`: `AccessError`, `NotInCache`, `VerificationFailed`, `PolicyRefused`,
   `PolicyNotSupported` and `ResolutionError`, naming the policy and the locations tried, with
   the cause kept and the message sanitised.
-- Kept from data-platform-lab: the raw (`sha256/<sha256>`) and curated (`catalog/v1|v2|v3`,
-  `parquet/v1`) key layouts and temporary-file names, so existing caches are reused without a
-  download; verification on every read; publication by hard link; a corrupt entry fails closed
-  and is not deleted (ADR 0006 says to delete it), with `Cache.invalidate` as the only removal.
-- Differs from data-platform-lab: raw objects are fsynced before the hard link as curated files
-  are; one cache serves both areas, with sizes checked before any fetch and an optional total
-  budget; `usage` and `verify` report the cache; errors are `AccessError`s naming the policy and
-  the locations tried, rather than `RawDataError` or `ResearchDataError`.
-
-<!-- A2 registry transport: transports.registry -->
-
-- Added `transports.registry`: the public registry `DiogoRibeiro7/data` at pinned commits as a
+- `transports.registry`: the public registry `DiogoRibeiro7/data` at pinned commits as a
   raw-file transport. `RegistryLocation` accepts only
   `https://raw.githubusercontent.com/DiogoRibeiro7/data/<40-hex commit>/datasets/<id>/...`;
   `RegistryTransport.open_reader` makes one `GET` per read with the User-Agent
@@ -47,123 +57,121 @@ and removes the markers.
   and retries only 429, 5xx and connection failures, against the same URL, four attempts at
   most. `registry_downloads` gives a materialisation report's registry downloads. Errors:
   `RegistryRefused`, `RegistryUnavailable`, `RegistryVerificationError`.
-- Differs from Medium-Blog's public-registry transport (`scripts/research_data.py` at
-  `df3517c`, whose behaviour it keeps, frozen by value; no code copied): the User-Agent, a
-  60-second timeout instead of 300, its own size and SHA-256 verification, and a stricter URL
-  check than the lab's (see PROVENANCE.md).
-- Added the tests' network guard (`tests/support/network_guard.py`).
-
-<!-- A3 contracts: contracts.article, contracts.raw, the article-data-v1 schema -->
-
-- Added: `contracts.article` - article-data-v1 contracts: `read_contract`, `resolve_contract`,
+- The tests' network guard (`tests/support/network_guard.py`).
+- `contracts.article`: article-data-v1 contracts: `read_contract`, `resolve_contract`,
   `ArticleContract` and `ArticleDependency`; the `article-data-v1` JSON schema as package data
   (`contracts/schemas/article-data-v1.schema.json`) and `docs/examples/article-data.example.json`.
-- Added: `contracts.raw` - the public registry's canonical file-list contracts:
-  `read_raw_contract`, `resolve_raw_contracts`, `RawContract` and `ContractFile`.
-- Added: the dependency on `data-platform-lakehouse`, pinned by the full SHA of commit
-  `b2eb75aea6f9e608ccf47caceb38fbce2d0ae54c` on its `main` branch, without extras; the release
-  pull request switches it to the tag. `jsonschema` is a development dependency, for the schema
-  tests only.
-- Kept from data-platform-lab: both modules are its `research/contracts.py` and
-  `research/raw_contracts.py`, copied: the same checks (the raw contracts' URL check included,
-  so every contract the lab accepts parses here), error classes and messages (the lakehouse's
-  `ResearchDataError` and `RawDataError`), report keys and their order (`r2_downloads` and the
-  `r2` transport included), and `contract_sha256` as the SHA-256 of a contract's exact bytes;
-  frozen against the lab in `tests/golden/lab-contracts-d8ad4d5.json`.
-- Differs from data-platform-lab: the module docstring of `contracts.raw` names no consumer;
-  the command-line glue that registers the contracts with the lab's commands stays in the lab.
-
-<!-- A4 client: client, outputs -->
-
-- Added: `client` - `DataClient` (`from_env`, `list`, `search`, `versions`, `describe`, `load`,
+- `contracts.raw`: the public registry's canonical file-list contracts: `read_raw_contract`,
+  `resolve_raw_contracts`, `RawContract` and `ContractFile`.
+- `client`: `DataClient` (`from_env`, `list`, `search`, `versions`, `describe`, `load`,
   `stream`, `resolve_contract`, and `cache`, `raw`, `archive`, `policy`,
   `require_least_privilege`), `ArchiveLocation` (`local(directory)` or `r2(...)`, the one
   curated archive) and `DatasetVersion`. Discovery goes through the lakehouse's `DataCatalog`
   over the verified cache; there is no "latest", and `load` needs the catalogue's full SHA-256.
   `offline` never constructs an archive store; `canonical` reads the cache, then the one archive,
   opened only when needed, at most once per call; other policies raise `PolicyNotSupported`.
-- Added: the R2 archive is read through connectors' `curated-read` role; each archive read
-  records `least_privilege`, and `require_least_privilege` (or
+- The R2 archive is read through connectors' `curated-read` role; each archive read records
+  `least_privilege`, and `require_least_privilege` (or
   `DATA_PLATFORM_REQUIRE_LEAST_PRIVILEGE=1`) refuses the publisher pair before any request.
   Legacy `DPL_S3_*` and `AWS_*` settings are never used. `from_env` also reads
   `DATA_PLATFORM_POLICY`, `DATA_PLATFORM_ARCHIVE` and `DATA_PLATFORM_ARCHIVE_ROOT`.
-- Added: `outputs` - the outputs `arrow`, `batches`, `records`, `path`, `pandas` and `polars`
-  (the last two through their extras, with a `DependencyError` naming the extra), filters
-  compiled to `pyarrow.compute` expressions (no SQL) and column projection.
-- Added: every table's size is checked against the cache's limit and budget, and its columns
-  against the catalogue, before it is fetched; an article contract's tables together, after each
-  Parquet pin is compared with its catalogue. Every result carries `RetrievalMetadata`
-  (transport `cache` or `archive`).
-- Added: the Scenario A acceptance test (`tests/acceptance/test_scenario_a.py`), on a v2
-  archive built by the lakehouse's own code, locally and through `S3BlobStore` against an
-  in-memory S3 client, with the metadata frozen in `tests/golden/scenario-a-v1.json`; the
-  lab's generic-archive article test, which A3 left for this pull request.
-- Changed: `data-platform-lakehouse` is pinned to commit
-  `73645f40c92f6ac052813acc1686a0168b28322c` (its generic v2 archive); DuckDB is a development
-  dependency, for the tests that build an archive.
-- Differs from data-platform-lab: the lab's `research-data` command lists and loads through
-  `DataCatalog` with the archive as its store; here the client verifies each catalogue into the
-  cache itself (with the cache's limits) and gives `DataCatalog` the cache alone. The lab parses
-  a catalogue before caching it; here a catalogue is cached once its SHA-256 is verified, and
-  a catalogue the lakehouse cannot parse fails discovery and stays in the cache until
-  `invalidate`.
-
-<!-- A5 raw facade -->
-
-- Added: `raw` - `RawFiles` (`resolve(sha256, size_bytes)`, `materialise(contracts,
-  workspace)`), the raw-file facade over the verified cache and one explicitly selected
-  transport, and `RawTransportFactory`, with `registry()` (the public registry, through
+- `outputs`: the outputs `arrow`, `batches`, `records`, `path`, `pandas` and `polars` (the last
+  two through their extras, with a `DependencyError` naming the extra), filters compiled to
+  `pyarrow.compute` expressions (no SQL) and column projection.
+- Every table's size is checked against the cache's limit and budget, and its columns against
+  the catalogue, before it is fetched; an article contract's tables together, after each Parquet
+  pin is compared with its catalogue. Every result carries `RetrievalMetadata` (transport
+  `cache` or `archive`).
+- `raw`: `RawFiles` (`resolve(sha256, size_bytes)`, `materialise(contracts, workspace)`), the
+  raw-file facade over the verified cache and one explicitly selected transport, and
+  `RawTransportFactory`, with `registry()` (the public registry, through
   `transports.registry`) and `mirror()` (the private raw mirror, through the lakehouse's
   `raw.cli.open_registry_mirror` with the `raw-mirror-read` role, legacy `AWS_*` credentials
   refused). No default transport; the selected one is built only on a miss under `canonical`,
   at most once per call, never under `offline`.
-- Added: `materialise` runs `contracts.raw.resolve_raw_contracts` over a cache-backed adapter, so
-  its report is the lab's, with `registry` as the public registry's transport and `r2` as the
+- `materialise` runs `contracts.raw.resolve_raw_contracts` over a cache-backed adapter, so its
+  report is the lab's, with `registry` as the public registry's transport and `r2` as the
   mirror's; `transports.registry.registry_downloads` of the report counts the registry's
   downloads. Every result carries `RetrievalMetadata` (transport `cache`, `registry` or
   `mirror`).
-- Added: before any request, every file's URL is checked again with `RegistryLocation.from_url`
+- Before any request, every file's URL is checked again with `RegistryLocation.from_url`
   (stricter than `contracts.raw`; refused, never normalised), the batch is checked and existing
   workspace files verified, and the objects to fetch are checked against the cache's raw limit
   and total budget. Every object is verified into the cache before anything is published, so
   the first failure leaves the workspace unchanged.
-- Added: the Scenario J acceptance test (`tests/acceptance/test_scenario_j.py`), on a synthetic
-  research project, and A2's frozen Medium-Blog materialisations run through `materialise`.
-- Differs from data-platform-lab: the lab's resolver calls its mirror factory on each miss
-  (its command memoises the factory) and copies each file into the workspace as soon as it is
-  resolved; here the transport is built once per call and nothing is published until the
-  whole batch is verified in the cache. The lab's command reads raw objects from the mirror or
-  the cache only; the facade can also read the files of contracts from the public registry.
-
-<!-- A6 partitions -->
-
-- Added: `client.Tables`, as `DataClient.tables`, with `partitions(dataset, *, version,
+- `client.Tables`, as `DataClient.tables`, with `partitions(dataset, *, version,
   partition_set, values=(), output="arrow", policy=None)`: the selected partitions of a
   partitioned (catalogue v3) table, read through the lakehouse's `archive.partitioned`, with only
   the selected values' shards fetched, every shard and the partition set verified, and the shards
   concatenated into one Arrow table in the catalogue's order. The outputs are `arrow`, `batches`,
   `records`, `pandas` and `polars`; `path` is a `SelectionError`. The metadata is one
   `RetrievalMetadata` per shard.
-- Added: the client's rules for partitions: `offline` constructs no store; `canonical` reads the
+- The client's rules for partitions: `offline` constructs no store; `canonical` reads the
   cache, then the one archive, lazily, once per call; other policies are refused; a wrong
   version or partition set, an unknown value or a catalogue without the table fails before any
   shard is fetched; the selected shards are checked against the cache's limit and budget
   together before the first is fetched; nothing else is tried after a failure.
-- Added: discovery shows partitioned tables: `list`, `search` and `versions` list `catalog/v3/`
-  as well and return them after the v1 and v2 tables, as `DatasetVersion`s with
-  `partition_set`, `partition_column` and `partition_values` (and `partitioned`, the lakehouse's
-  entry). `load`, `stream` and `describe` refuse a version cached as a partitioned catalogue.
-- Added: `outputs.read_shards`.
-- Added: the Scenario E acceptance test (`tests/acceptance/test_scenario_e.py`), on a v3 archive
-  built by the lakehouse's own code, locally and through `S3BlobStore` against an in-memory S3
-  client, with the metadata frozen in `tests/golden/scenario-e-v1.json`.
-- Changed: `data-platform-lakehouse` is pinned to its tag `v0.1.0` (commit
-  `b7525fad71487fa66adbcddeb770595265974f38`, which adds `archive.partitioned`); nothing else in
-  the lock moved.
-- Differs from data-platform-lab: the lab's partitioned command loads through `PartitionCatalog`
-  with the archive as its store, and returns the selection report with the shards' paths; here
-  the client verifies the catalogue and every selected shard into the cache itself (with the
+- Discovery shows partitioned tables: `list`, `search` and `versions` list `catalog/v3/` as
+  well and return them after the v1 and v2 tables, as `DatasetVersion`s with `partition_set`,
+  `partition_column` and `partition_values` (and `partitioned`, the lakehouse's entry). `load`,
+  `stream` and `describe` refuse a version cached as a partitioned catalogue.
+- `outputs.read_shards`.
+- The acceptance tests, each with the network guard allowing nothing:
+  - Scenario A (`tests/acceptance/test_scenario_a.py`), on a v2 archive built by the
+    lakehouse's own code, locally and through `S3BlobStore` against an in-memory S3 client,
+    with the metadata frozen in `tests/golden/scenario-a-v1.json`; with it, the lab's
+    generic-archive article test (`tests/test_contracts_article_generic.py`);
+  - Scenario J (`tests/acceptance/test_scenario_j.py`), on a synthetic research project, and
+    the frozen Medium-Blog materialisations of `transports.registry`'s tests run through
+    `materialise`;
+  - Scenario E (`tests/acceptance/test_scenario_e.py`), on a v3 archive built by the
+    lakehouse's own code, locally and through `S3BlobStore` against an in-memory S3 client,
+    with the metadata frozen in `tests/golden/scenario-e-v1.json`.
+- Dependencies: `data-platform-lakehouse` by its tag `v0.1.0` (commit
+  `b7525fad71487fa66adbcddeb770595265974f38`, which adds `archive.partitioned`), without extras.
+  `jsonschema` (for the schema tests only) and DuckDB (for the tests that build an archive) are
+  development dependencies.
+
+### Differs from data-platform-lab
+
+- The cache: raw objects are fsynced before the hard link as curated files are; one cache
+  serves both areas, with sizes checked before any fetch and an optional total budget; `usage`
+  and `verify` report the cache; errors are `AccessError`s naming the policy and the locations
+  tried, rather than `RawDataError` or `ResearchDataError`.
+- `contracts.raw`: the module docstring names no consumer; the command-line glue that registers
+  the contracts with the lab's commands stays in the lab.
+- The client: the lab's `research-data` command lists and loads through `DataCatalog` with the
+  archive as its store; here the client verifies each catalogue into the cache itself (with the
+  cache's limits) and gives `DataCatalog` the cache alone. The lab parses a catalogue before
+  caching it; here a catalogue is cached once its SHA-256 is verified, and a catalogue the
+  lakehouse cannot parse fails discovery and stays in the cache until `invalidate`.
+- The raw facade: the lab's resolver calls its mirror factory on each miss (its command
+  memoises the factory) and copies each file into the workspace as soon as it is resolved; here
+  the transport is built once per call and nothing is published until the whole batch is
+  verified in the cache. The lab's command reads raw objects from the mirror or the cache only;
+  the facade can also read the files of contracts from the public registry.
+- Partitioned tables: the lab's partitioned command loads through `PartitionCatalog` with the
+  archive as its store, and returns the selection report with the shards' paths; here the
+  client verifies the catalogue and every selected shard into the cache itself (with the
   cache's limits and budget), runs `PartitionCatalog.load` over the cache alone, and returns the
   rows as one Arrow table.
 
-<!-- A7 placements, targets and router: placements, targets, router -->
+### Kept from data-platform-lab
+
+- The raw (`sha256/<sha256>`) and curated (`catalog/v1|v2|v3`, `parquet/v1`) key layouts and
+  temporary-file names, so existing caches are reused without a download; verification on every
+  read; publication by hard link; a corrupt entry fails closed and is not deleted (ADR 0006 says
+  to delete it), with `Cache.invalidate` as the only removal.
+- `contracts.article` and `contracts.raw` are its `research/contracts.py` and
+  `research/raw_contracts.py`, copied: the same checks (the raw contracts' URL check included,
+  so every contract the lab accepts parses here), error classes and messages (the lakehouse's
+  `ResearchDataError` and `RawDataError`), report keys and their order (`r2_downloads` and the
+  `r2` transport included), and `contract_sha256` as the SHA-256 of a contract's exact bytes;
+  frozen against the lab in `tests/golden/lab-contracts-d8ad4d5.json`.
+
+### Differs from Medium-Blog
+
+- `transports.registry` keeps the behaviour of Medium-Blog's public-registry transport
+  (`scripts/research_data.py` at `df3517c`), frozen by value, with no code copied. It differs
+  in the User-Agent, a 60-second timeout instead of 300, its own size and SHA-256 verification,
+  and a stricter URL check than the lab's (see PROVENANCE.md).

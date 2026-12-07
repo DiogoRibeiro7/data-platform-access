@@ -11,7 +11,8 @@ commit of that repository, whose full history stays there unmodified.
 - Licence: MIT, with the source repository's copyright notice ([LICENSE](LICENSE))
 - Depends on: `data-platform-core` `v0.2.0` and `data-platform-connectors` `v0.1.0` (with its
   `s3` extra), which requires the same core tag. `data-platform-lakehouse` is added by the first
-  pull request that uses it, pinned by commit SHA until it is tagged.
+  pull request that uses it (A3), and pinned by its tag `v0.1.0` (since A6), which requires the
+  same core and connectors tags.
 - Second source, for A2 only: <https://github.com/DiogoRibeiro7/Medium-Blog> (see
   [A2](#a2-registry-transport)).
 
