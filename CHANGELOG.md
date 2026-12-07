@@ -55,6 +55,24 @@ and removes the markers.
 
 <!-- A3 contracts: contracts.article, contracts.raw, the article-data-v1 schema -->
 
+- Added: `contracts.article` - article-data-v1 contracts: `read_contract`, `resolve_contract`,
+  `ArticleContract` and `ArticleDependency`; the `article-data-v1` JSON schema as package data
+  (`contracts/schemas/article-data-v1.schema.json`) and `docs/examples/article-data.example.json`.
+- Added: `contracts.raw` - the public registry's canonical file-list contracts:
+  `read_raw_contract`, `resolve_raw_contracts`, `RawContract` and `ContractFile`.
+- Added: the dependency on `data-platform-lakehouse`, pinned by the full SHA of commit
+  `b2eb75aea6f9e608ccf47caceb38fbce2d0ae54c` on its `main` branch, without extras; the release
+  pull request switches it to the tag. `jsonschema` is a development dependency, for the schema
+  tests only.
+- Kept from data-platform-lab: both modules are its `research/contracts.py` and
+  `research/raw_contracts.py`, copied: the same checks (the raw contracts' URL check included,
+  so every contract the lab accepts parses here), error classes and messages (the lakehouse's
+  `ResearchDataError` and `RawDataError`), report keys and their order (`r2_downloads` and the
+  `r2` transport included), and `contract_sha256` as the SHA-256 of a contract's exact bytes;
+  frozen against the lab in `tests/golden/lab-contracts-d8ad4d5.json`.
+- Differs from data-platform-lab: the module docstring of `contracts.raw` names no consumer;
+  the command-line glue that registers the contracts with the lab's commands stays in the lab.
+
 <!-- A4 client: client, outputs -->
 
 <!-- A5 raw facade -->

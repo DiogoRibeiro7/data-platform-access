@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "article_id": "housing-affordability",
+  "datasets": [
+    {
+      "name": "gdp",
+      "dataset_id": "gdp-resilience.country_economy_year",
+      "catalog_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "parquet_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "columns": [
+        "country_iso3",
+        "year",
+        "population",
+        "real_gdp_per_capita_2015_usd"
+      ]
+    }
+  ]
+}

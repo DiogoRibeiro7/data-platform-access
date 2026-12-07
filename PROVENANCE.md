@@ -114,12 +114,60 @@ functions on shared cases. The URL and path checks adapt the lab's (MIT, like th
 
 ## A3: contracts
 
+Copied code. The four files below were copied from lab commit `3c77d31` ("Merge pull request
+#183 from DiogoRibeiro7:refactor/connectors-reexports"); `git diff --stat d8ad4d5 3c77d31` over
+them, and over the lab tests ported here, is empty, so they are also the source commit's. The
+modules they import moved to the lakehouse, which this pull request adds as a dependency:
+`data-platform-lakehouse` at commit `b2eb75aea6f9e608ccf47caceb38fbce2d0ae54c` of its `main`
+branch (L0, L1, L2 and L6 merged), whose `raw.mirror` and `archive.catalogue` are copies of the
+lab's `research/raw.py` and `research/catalog.py` at the source commit.
+
+Import mapping:
+
+| Lab module | Here |
+|---|---|
+| `data_platform_lab.research.catalog` | `data_platform_lakehouse.archive.catalogue` |
+| `data_platform_lab.research.raw` | `data_platform_lakehouse.raw.mirror` |
+| `data_platform_lab.research.raw_cli` (tests only) | `data_platform_lakehouse.raw.cli` |
+| `data_platform_lab.research.contracts` | `data_platform_access.contracts.article` |
+| `data_platform_lab.research.raw_contracts` | `data_platform_access.contracts.raw` |
+
 | File here | Original path at the source commit | Treatment |
 |---|---|---|
-| `src/data_platform_access/contracts/article.py` | `python/src/data_platform_lab/research/contracts.py` | planned |
-| `src/data_platform_access/contracts/raw.py` | `python/src/data_platform_lab/research/raw_contracts.py` | planned |
-| schema and example | `schemas/article-data-v1.schema.json`, `docs/examples/article-data.example.json` | planned |
-| tests | `python/tests/test_raw_contracts.py`, and the article-contract parts of `python/tests/test_research_catalog.py` and `python/tests/test_generic_archive.py` | planned |
+| `src/data_platform_access/contracts/article.py` | `python/src/data_platform_lab/research/contracts.py` | copied: line 10 imports from `data_platform_lakehouse.archive.catalogue` instead of `data_platform_lab.research.catalog`; the other 96 lines are unchanged |
+| `src/data_platform_access/contracts/raw.py` | `python/src/data_platform_lab/research/raw_contracts.py` | copied: line 14 imports from `data_platform_lakehouse.raw.mirror` instead of `data_platform_lab.research.raw`, and line 1, the module docstring, says "Resolve existing canonical source contracts of consumers through the raw mirror." instead of naming the Medium-Blog repository. The other 251 lines are unchanged, among them the public registry's name (line 16), the URL check (lines 115-125), every error message (which say "consumer contract", a generic term) and the report keys and their order (lines 229-253), including `r2_downloads`, counted from the `r2` transport the lakehouse's resolver reports for its mirror |
+| `src/data_platform_access/contracts/schemas/article-data-v1.schema.json` | `schemas/article-data-v1.schema.json` | copied unchanged (Git blob `8aa2fdc7`, the lab's); package data, in the wheel and the sdist. Nothing in the package loads it: the code checks documents itself, as the lab's does |
+| `docs/examples/article-data.example.json` | `docs/examples/article-data.example.json` | copied unchanged (Git blob `306a04e9`, the lab's) |
+| `pyproject.toml` | - | A3 lines: `data-platform-lakehouse` by Git `rev` (the full commit SHA above, no extras), where the scaffold's comment said it would arrive; `jsonschema` (`>=4.18`) and `types-jsonschema` as development dependencies, for the schema tests only (the lab declares neither) |
+| `poetry.lock` | - | relocked: adds `data-platform-lakehouse` 0.1.0 at `b2eb75a`, `jsonschema` 4.26.0, `jsonschema-specifications`, `referencing`, `rpds-py`, `attrs` and `types-jsonschema`; no locked version changed |
+
+Stays in the lab:
+
+- `python/src/data_platform_lab/research/contracts_cli.py` and `research/raw_contracts_cli.py`:
+  the glue that registers these contracts with the lab's `research-data resolve` and `raw-data
+  --contract` commands. Access has no command line; the client (A4) and the raw facade (A5) are
+  its entry points. The lakehouse's raw-data command takes a resolver through
+  `raw.extensions.register_contract_resolver`, and the tests register the lab's.
+- `docs/research-data-reuse.md`, which documents the contracts through the lab's commands and
+  deployment; the README's A3 section documents the modules.
+- The article part of `python/tests/test_generic_archive.py`
+  (`test_publish_and_resolve_generic_with_existing_catalogue`, lines 134-155: an article
+  contract pinning a v2 generic table, resolved offline). It needs the v2 manifest parser, which
+  arrives with the lakehouse's generic archive (L4); it is left for A4.
+
+Tests:
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `tests/test_contracts_raw.py` | `python/tests/test_raw_contracts.py` | adapted. The lab's tests (lines 1-224) are unchanged except: the import lines (16-18) name `data_platform_lakehouse.raw.mirror`, `data_platform_lakehouse.raw.cli` and `data_platform_access.contracts.raw`; the `from_boto3` patch target (lines 177 and 206) is `data_platform_lakehouse.raw.cli.S3BlobStore.from_boto3`; and the two command tests (lines 168-224) run with a `registered` fixture, which gives the lakehouse's raw-data command an empty extension point and registers `_resolve_contract_files`, what the lab's `raw_contracts_cli.resolve_contract_files` (lines 12-17) does. An autouse fixture blocks sockets. New, after them: an offline miss is an error with nothing written; a mirror that fails, serves other bytes or announces another length stops the batch after one request, with nothing published; a corrupt cache entry fails closed and stays; an existing destination of the right size but other bytes fails before any request; copies are independent files with no temporary file left, and are reused when present; a contract over 4 MiB is refused unparsed (and one of exactly 4 MiB read); an announced length is refused before the body is read; refused URLs carrying a token are never repeated in the error; commits and file digests must be full lowercase SHAs; `contract_sha256` is the SHA-256 of the exact bytes |
+| `tests/test_contracts_article.py` | `python/tests/test_research_catalog.py` (lines 82-113) | adapted. `test_article_contract_selects_exact_artifact_and_alias` publishes the fixture below instead of running the lab's ONS ingestion, curation and `from_ons` (`_archive`, lines 32-44, domain code that stays in the lab), as the lakehouse's `test_archive_catalogue.py` does; its resolution through the lab's research-data command (lines 103-105, which needs `research.cli`, arriving with L4) is replaced by the same offline resolution through a `DataCatalog` without a store, under a patch of `data_platform_lakehouse.archive.catalogue._read` that fails any archive read; `document` is annotated `dict[str, Any]` for mypy. New: the example read with the lakehouse's v1 models; offline resolution from the cache alone and its misses; full SHA-256 pins; a Parquet pin of another table refused with nothing cached; a corrupt cached table failing closed and staying; a tampered archive table never cached; cached tables linked into place with no temporary file left; the 1 MiB read budget; fixed error messages. Sockets are blocked |
+| `tests/test_contracts_schema.py` | - | new: the schema is package data; the schema and the example are the lab's (SHA-256 after a Windows checkout's CRLF is turned back to LF); the schema is a valid Draft 2020-12 schema; the example is valid against it; on 23 changes of the example the schema and `read_contract` agree, and on 4 only the code refuses (`schema_version` 1.0, a duplicate alias, a column or table outside the v1 models) |
+| `tests/test_lab_compatibility_contracts.py` | - | new: byte-equality with the lab. The scenario code in the file (between its `shared cases` markers) was run against the lab's `research/contracts.py`, `research/raw_contracts.py`, `research/catalog.py`, `research/raw.py` and `storage.LocalBlobStore` at the source commit (a `git archive` export of `python/src`, with DataExcept 1.2.0, core v0.2.0 and connectors v0.1.0) on Python 3.11, 3.12, 3.13 and 3.14, which agreed, and its result is frozen: `contract_sha256` and every parsed field of four raw contracts (one with a byte-order mark, one selecting another's file again) and 44 more documents (43 refused, one accepted); the `resolve_raw_contracts` report of a batch through a recording mirror, of its replay and of the batch from the cache alone, and 16 refused batches, each with the mirror's requests and the workspace and cache it left; `read_contract` of four article contracts and 35 refused ones; `resolve_contract` through the archive and offline, with each cached path made relative to the cache root, and 6 refused resolutions; compared case by case and as a whole, with key order. Also: `contracts.raw` judges each of A2's 73 URL cases exactly as the lab did (A2's frozen verdicts), and the URLs it accepts that `RegistryLocation` refuses are exactly A2's `STRICTER` list, plus three more of the same kinds |
+| `tests/golden/lab-contracts-d8ad4d5.json` | - | generated: the scenario's result from the lab's code, as above, as indented JSON with its key order; every input is an example (an example registry commit, example bytes) or the fixture below |
+| `tests/fixtures/archive_v1/` | written by `python/src/data_platform_lab/research/catalog.py` | copied byte for byte from `data-platform-lakehouse` at `b2eb75a` (`tests/fixtures/archive_v1/`, Git blobs `b6e4a661`, `16f199a5`, `99a8cbce`, `44c750f6` and `.gitattributes` `b111add5`, identical here): one v1 catalogue, `catalog/v1/bd9f502d....json`, and its three Parquet tables, which the lab's own code produced at the source commit from the synthetic ONS fixture of its tests (see that repository's PROVENANCE.md, L2). `.gitattributes` there keeps the bytes unconverted. Nothing comes from a deployed archive or a private bucket |
+| `tests/test_package.py` | - | A3 lines: the lakehouse requirement is the full commit SHA with no extras; the lock and the installed distribution hold that commit; the core and connectors requirements are the lakehouse's own |
+| `tests/test_dependency_boundary.py` | - | A3 line: the comment on `data_platform_lakehouse` in `ALLOWED`, already allowed by the scaffold, now records the dependency |
+| `.github/workflows/ci.yml` | - | A3 section of the import check: from the installed wheel, the lakehouse is installed, the schema is package data, and an article contract and a raw-file contract are read offline |
 
 ## A4: client
 

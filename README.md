@@ -50,14 +50,16 @@ fails on any import outside these rules, including imports inside functions, und
 `TYPE_CHECKING` and through `importlib`. The package holds no deployment data: no account,
 project, bucket or host names.
 
-The lakehouse is not a dependency yet. The first pull request that needs it adds it, pinned by
-commit SHA until the lakehouse has a release tag, and with the same core and connectors tags.
+The lakehouse is a dependency since A3, pinned by the full SHA of a commit on its `main` branch
+(`b2eb75aea6f9e608ccf47caceb38fbce2d0ae54c`) until it has a release tag, without any of its
+extras. That commit requires the same core and connectors tags as this package, which
+[`tests/test_package.py`](tests/test_package.py) checks.
 
 ## Extras
 
 | Extra | Installs | Used for |
 |---|---|---|
-| (none) | `data-platform-core` v0.2.0, `data-platform-connectors` v0.1.0 with its `s3` extra (boto3), `DataExcept` 1.2.0, `pyarrow` >=17.0.0 (locked at 26.0.1) | every module imports; results as Arrow tables, record batches, Python records or files |
+| (none) | `data-platform-core` v0.2.0, `data-platform-connectors` v0.1.0 with its `s3` extra (boto3), `data-platform-lakehouse` at a pinned commit (no extra), `DataExcept` 1.2.0, `pyarrow` >=17.0.0 (locked at 26.0.1) | every module imports; results as Arrow tables, record batches, Python records or files |
 | `pandas` | `pandas` >=2.2,<4.0 | results as pandas DataFrames |
 | `polars` | `polars` >=1.0,<3.0 | results as polars DataFrames |
 
@@ -161,12 +163,58 @@ except to an allow-list of host names.
 
 ### A3: contracts
 
-Planned.
+The two contract formats research projects pin, copied from `data-platform-lab`, so every
+contract the lab reads reads here to the same identity, resolves to the same report and fails
+with the same error. Reading a contract checks the whole document, with no network access,
+before anything is resolved. Both modules build on the lakehouse: its archive catalogue and its
+raw mirror resolver.
 
 | Module | Contents | Extra |
 |---|---|---|
-| `data_platform_access.contracts.article` | the article-data contract (`article-data-v1`) and its JSON schema | none |
-| `data_platform_access.contracts.raw` | the raw source-file contract of the public registry | none |
+| `data_platform_access.contracts.article` | the article-data contract (`article-data-v1`): `read_contract(path) -> ArticleContract` (the article ID, the SHA-256 of the file's exact bytes, and one to 100 `ArticleDependency` aliases, each a lakehouse `DatasetPin`) and `resolve_contract(catalog, contract) -> dict[str, object]` (every pin loaded and verified through a lakehouse `DataCatalog`, with its `describe()` record and cached path); errors are the lakehouse's `ResearchDataError` | none |
+| `data_platform_access.contracts.raw` | the public registry's file-list contract (schema version 1, canonical layer): `read_raw_contract(path) -> RawContract` (the dataset, the full commit, `contract_sha256`, and the `ContractFile`s, each a registry path, a workspace destination and a lakehouse `RawPin`) and `resolve_raw_contracts(resolver, contracts, workspace) -> dict[str, object]` (the batch materialised in a workspace through a lakehouse `RawResolver`); errors are the lakehouse's `RawDataError` | none |
+
+The JSON schema ships with the package, at
+`importlib.resources.files("data_platform_access.contracts") / "schemas" / "article-data-v1.schema.json"`,
+and [`docs/examples/article-data.example.json`](docs/examples/article-data.example.json) is an
+example contract. The code checks documents itself and never loads the schema. It is stricter
+than the schema in four ways ([`tests/test_contracts_schema.py`](tests/test_contracts_schema.py)):
+`schema_version` must be the integer 1 (JSON Schema accepts 1.0), aliases must be unique, and a
+table and columns of a v1 model must exist in the lakehouse's model definitions.
+
+**Article contracts.** Catalogue and Parquet pins are full SHA-256s; `latest`, branches, short
+or upper-case digests are refused when the contract is read. `resolve_contract` reads through
+the catalogue it is given: one built without a store is offline, opens no archive, and fails on
+a miss. A Parquet pin that disagrees with its catalogue fails, and no other version is tried.
+Every table is verified against its pin; a corrupt cached table fails closed and stays as it
+is. A contract is read within 1 MiB.
+
+**Raw contracts.** A contract names the registry `DiogoRibeiro7/data` at a full 40-character
+commit, and each file's URL must be under
+`https://raw.githubusercontent.com/DiogoRibeiro7/data/<commit>/datasets/<dataset>/` with no
+query or fragment; URLs are checked, never contacted. Destinations are relative paths that are
+safe on POSIX and Windows. Before any request, the whole batch is checked: conflicting
+destinations (also by case) and byte counts, files overlapping directories, destinations inside
+the cache, and existing files, which are verified. Each file is then resolved once, by the
+resolver (its cache, then its one mirror on a miss), and copied, verified, to a temporary file
+that is hard-linked into place; an existing destination is verified and reused, never
+overwritten. A contract is read within 4 MiB. The report lists each file's transport
+(`workspace`, `cache` or `r2`, the lakehouse resolver's name for its mirror) and counts
+`unique_destinations`, `workspace_reused`, `r2_downloads` and `cache_hits`.
+
+**Raw contracts and the registry transport.** `contracts.raw` keeps the lab's URL check, which
+reads a URL after Python's URL parser has normalised it. `RegistryLocation` (A2) is stricter, so
+some URLs a contract may hold are refused there: an empty query or fragment (`?`, `#`), a
+scheme in another case (`HTTPS:`), control characters or spaces before the URL, a tab, carriage
+return or line feed inside it, a percent-encoded owner, repository or commit, and a `%2F` ending
+the commit
+([`tests/test_lab_compatibility_contracts.py`](tests/test_lab_compatibility_contracts.py)). The
+raw facade (A5) refuses such a file with a clear error before any request; it never falls back
+to another transport.
+
+The lab's command-line glue for these contracts (`research/contracts_cli.py` and
+`research/raw_contracts_cli.py`) stays in the lab; the client (A4) and the raw facade (A5) are
+this package's entry points to them.
 
 ### A4: client
 
