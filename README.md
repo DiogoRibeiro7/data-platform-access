@@ -1,8 +1,173 @@
 # data-platform-access
 
-The unified data access SDK: dataset discovery, verified retrieval of pinned versions, a
-verified local cache for offline research, provider routing under explicit policies, and
-bounded federated queries in local DuckDB.
+The data access SDK of the data platform, for research projects, dashboards and machine-learning
+code: discover datasets, retrieve pinned versions verified against their SHA-256 identities, and
+keep working offline from a verified local cache. Results are Apache Arrow tables, with pandas
+and polars as optional extras. It reads what the lakehouse archived, through
+[`data-platform-core`](https://github.com/DiogoRibeiro7/data-platform-core),
+[`data-platform-connectors`](https://github.com/DiogoRibeiro7/data-platform-connectors) and
+[`data-platform-lakehouse`](https://github.com/DiogoRibeiro7/data-platform-lakehouse); it never
+acquires data from a provider, which is the pipelines' job.
 
-Status: repository bootstrap. The first version arrives through a pull request.
-Its design and the migration it belongs to are described in the [data-platform-lab architecture records](https://github.com/DiogoRibeiro7/data-platform-lab/tree/main/docs/architecture).
+There is no silent upstream fallback. Every call runs under one explicit retrieval policy that
+names where it may read: `offline` reads the verified cache only and never builds a network
+client, and `canonical` reads the cache, then exactly one location: the accepted canonical
+archive, or for raw files the transport the caller selected. No policy contacts an original
+source provider or switches to another location after a failure. There is no silent version
+substitution either: a version is a full SHA-256 identity, never "latest", a pin that disagrees
+with its catalogue fails, and another version is never tried. Offline reads come from a verified
+cache: entries are content-addressed, re-hashed when read and written atomically, and a corrupt
+entry fails the read instead of being fetched again.
+
+Parts of the code are being extracted from
+[`data-platform-lab`](https://github.com/DiogoRibeiro7/data-platform-lab) without its Git history,
+one pull request per area ([below](#modules)); [PROVENANCE.md](PROVENANCE.md) lists the source
+commit, the original path of every file and what changed. This is the scaffold: packaging, CI
+and the dependency rules, with no module yet. Its design and the migration it belongs to are
+described in the
+[data-platform-lab architecture records](https://github.com/DiogoRibeiro7/data-platform-lab/tree/main/docs/architecture),
+the retrieval policies and the cache in
+[ADR 0006](https://github.com/DiogoRibeiro7/data-platform-lab/blob/main/docs/architecture/adr/0006-retrieval-policies-and-cache.md).
+
+## Import direction
+
+| Package | May import |
+|---|---|
+| `data-platform-core` | the Python standard library only |
+| `data-platform-connectors` | core and DataExcept; each driver only in its own modules, as an optional extra |
+| `data-platform-lakehouse` | core, connectors |
+| `data-platform-access` (this) | core, connectors, lakehouse, DataExcept and pyarrow; pandas and polars only in their own modules, as optional extras |
+| `data-platform-pipelines` | core, connectors, lakehouse, access |
+
+Access never imports `data_platform_pipelines`, the private deployment repository
+(`data_platform`), the public registry's own code (`data_registry`) or the lab, and reaches
+boto3 only through connectors. Network clients, from the standard library (`urllib.request`,
+`http.client`) or not (`requests`, `httpx`, `urllib3`, `aiohttp`), are allowed only in
+`data_platform_access.transports`, so no other module can reach a provider or an upstream
+source. Package `__init__` modules import nothing, and every import is absolute.
+[`tests/test_dependency_boundary.py`](tests/test_dependency_boundary.py) parses every module and
+fails on any import outside these rules, including imports inside functions, under
+`TYPE_CHECKING` and through `importlib`. The package holds no deployment data: no account,
+project, bucket or host names.
+
+The lakehouse is not a dependency yet. The first pull request that needs it adds it, pinned by
+commit SHA until the lakehouse has a release tag, and with the same core and connectors tags.
+
+## Extras
+
+| Extra | Installs | Used for |
+|---|---|---|
+| (none) | `data-platform-core` v0.2.0, `data-platform-connectors` v0.1.0 with its `s3` extra (boto3), `DataExcept` 1.2.0, `pyarrow` >=17.0.0 (locked at 26.0.1) | every module imports; results as Arrow tables, record batches, Python records or files |
+| `pandas` | `pandas` >=2.2,<4.0 | results as pandas DataFrames |
+| `polars` | `polars` >=1.0,<3.0 | results as polars DataFrames |
+
+Both extras are declared now so that the pull requests below add modules without changing the
+dependencies. Each module's extra is listed with its module.
+
+## Modules
+
+Each area arrives in its own pull request, and each pull request fills in its own subsection
+here. Nothing has arrived yet; the module names are the plan's and the pull request may refine
+them.
+
+### A1: cache, policy, result and errors
+
+Planned.
+
+| Module | Contents | Extra |
+|---|---|---|
+| `data_platform_access.policy` | the `Policy` enumeration; this version implements `offline` and `canonical`, and any other policy is refused, never lowered to another | none |
+| `data_platform_access.cache` | the verified cache: location and limits, usage, verification, explicit invalidation, hit and miss statistics | none |
+| `data_platform_access.result` | `Retrieved` and `RetrievalMetadata`: the resolved version, location, provider, policy and verification of every result | none |
+| `data_platform_access.errors` | errors that name the policy and the locations tried, with the lakehouse's error as their cause | none |
+
+### A2: registry transport
+
+Planned.
+
+| Module | Contents | Extra |
+|---|---|---|
+| `data_platform_access.transports.registry` | the public registry at a pinned commit as a raw-file transport; only pinned URLs, redirects refused | none |
+
+### A3: contracts
+
+Planned.
+
+| Module | Contents | Extra |
+|---|---|---|
+| `data_platform_access.contracts.article` | the article-data contract (`article-data-v1`) and its JSON schema | none |
+| `data_platform_access.contracts.raw` | the raw source-file contract of the public registry | none |
+
+### A4: client
+
+Planned.
+
+| Module | Contents | Extra |
+|---|---|---|
+| `data_platform_access.client` | `DataClient`: discovery (`list`, `search`, `versions`, `describe`) and retrieval (`load`, `stream`) of pinned versions | none |
+| `data_platform_access.outputs` | Arrow results converted to the requested output | `pandas`, `polars` |
+
+### A5: raw facade
+
+Planned: raw files by SHA-256 and the materialisation of pinned raw contracts into a workspace.
+
+### A6: partitions
+
+Planned: selected partitions of a partitioned table, with the partition-set and shard identities
+verified.
+
+### A7: placements, targets and router
+
+Planned.
+
+| Module | Contents | Extra |
+|---|---|---|
+| `data_platform_access.placements` | the locations of each accepted version, each with its publication receipt | none |
+| `data_platform_access.targets` | provider settings for each location, from the environment | none |
+| `data_platform_access.router` | the choice of location under a policy | none |
+
+## Installation
+
+Releases are annotated Git tags `vX.Y.Z` on `main`; there is no PyPI release
+([ADR 0002](https://github.com/DiogoRibeiro7/data-platform-lab/blob/main/docs/architecture/adr/0002-package-distribution.md)).
+No version is tagged yet. Depend on a tag once there is one, and your lockfile records the
+resolved commit. The package depends on the other platform packages by Git tag as well, so
+installing it needs Git and access to GitHub, and a project that also depends on one of them must
+pin the same tag.
+
+Poetry:
+
+```toml
+[tool.poetry.dependencies]
+data-platform-access = { git = "https://github.com/DiogoRibeiro7/data-platform-access.git", tag = "v0.1.0" }
+# or, with output libraries as extras (pandas, polars):
+# data-platform-access = { git = "https://github.com/DiogoRibeiro7/data-platform-access.git", tag = "v0.1.0", extras = ["pandas"] }
+```
+
+pip:
+
+```sh
+pip install "data-platform-access @ git+https://github.com/DiogoRibeiro7/data-platform-access.git@v0.1.0"
+pip install "data-platform-access[pandas,polars] @ git+https://github.com/DiogoRibeiro7/data-platform-access.git@v0.1.0"
+```
+
+Python 3.11 to 3.14.
+
+## Development
+
+```sh
+poetry sync --all-extras
+poetry run ruff check .
+poetry run ruff format --check .
+poetry run mypy src tests
+poetry run pytest -q
+```
+
+No test needs credentials, network access or a running service. CI runs the checks on Python
+3.11 to 3.14 on Linux and on Windows at both ends of that range, builds the wheel and sdist, and
+imports every module from the wheel in a clean environment, once without extras and once with
+each of `pandas` and `polars`. A gitleaks scan checks every change for secrets.
+
+## Licence
+
+MIT, carried over with its copyright notice from `data-platform-lab`; see [LICENSE](LICENSE).

@@ -1,0 +1,56 @@
+[tool.poetry]
+name = "data-platform-access"
+version = "0.1.0"
+description = "The data access SDK of the data platform: discovery, verified retrieval of pinned versions and a verified offline cache."
+authors = []
+readme = "README.md"
+license = "MIT"
+packages = [{ include = "data_platform_access", from = "src" }]
+
+[tool.poetry.dependencies]
+python = ">=3.11,<3.15"
+# Both by Git tag (ADR 0002). Connectors v0.1.0 requires the same core tag, and must: two tags of
+# one package cannot be installed together (tests/test_package.py checks that the pins agree).
+# data-platform-lakehouse arrives with the first pull request that uses it, pinned by commit SHA
+# until its first tag.
+data-platform-core = { git = "https://github.com/DiogoRibeiro7/data-platform-core.git", tag = "v0.2.0" }
+data-platform-connectors = { git = "https://github.com/DiogoRibeiro7/data-platform-connectors.git", tag = "v0.1.0", extras = ["s3"] }
+# Required, with the constraint connectors uses: its errors are part of the public API.
+DataExcept = "1.2.0"
+# Required: Arrow is the SDK's tabular representation. The constraint is connectors' (what
+# pyiceberg's pyarrow extra requires); the lock keeps 26.0.1, the version in the lab's lock.
+pyarrow = ">=17.0.0"
+# Output formats are optional extras, imported only by the modules that need them
+# (tests/test_dependency_boundary.py).
+pandas = { version = ">=2.2,<4.0", optional = true }
+polars = { version = ">=1.0,<3.0", optional = true }
+
+[tool.poetry.extras]
+pandas = ["pandas"]
+polars = ["polars"]
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=8.0"
+ruff = ">=0.4"
+mypy = ">=1.10"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
