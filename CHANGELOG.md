@@ -66,6 +66,55 @@ All notable changes to this package are recorded here. Versions follow semantic 
   and `QuotaRefused`, a `PolicyRefused`.
 - Scenarios G (relocation), H (provider failure) and I (quota) as acceptance tests.
 
+<!-- A7b content hashes for serving copies: content, serving -->
+
+- Placement catalogues record each table's canonical content hash, `content_sha256` (core's
+  `canonical_sha256` over the canonical Parquet's column names and rows, the hash connectors'
+  publication plans compute and their ledgers record): always written, `null` when the table
+  records none, part of the canonical form and the identity, and required as soon as a location
+  has a `content_sha256` receipt. This changes the version 4 shape before any release: a
+  manifest without the key is refused. A7's refusal of every content receipt is replaced by
+  rules: a content receipt only on a `serving` location whose format is not `parquet`, equal to
+  the table's `content_sha256`; a `parquet` location keeps its `parquet_sha256` receipt.
+  `TablePlacement.content_sha256` and `Placement.content_sha256`.
+- `data_platform_access.content`: `content_sha256_of(source)`, `content_sha256_of_parquet(path,
+  *, columns=None, rows=None)` (a path or verified bytes, read with connectors'
+  `read_parquet_rows` as the lakehouse's `archive.source` reads it) and `parquet_rows`, for
+  publishers and verification; `verify_rows(column_names, rows, expected)` and
+  `ExpectedContent`, which check the declared columns in order, the row count, then the hash,
+  and raise `VerificationFailed` naming the location by its logical names, never a host or a
+  value; `ContentError`. Tested to agree with connectors' MySQL, document, MotherDuck and
+  BigQuery publication plans through connectors' own code.
+- `DataClient.verify_placements(version, *, policy=None)`: proves each recorded content hash
+  against the table's canonical Parquet, read verified from the cache or its one canonical
+  location under `offline` or `canonical` (every other policy is `PolicyNotSupported`), with the
+  cache's limit and budget checked first; it reports per table (`verified` or `unrecorded`),
+  fails on the first mismatch, never falls back to a serving copy or another version, and is
+  never run by `load`.
+- `data_platform_access.serving`: the contract of the serving readers of A8 to A10. `RowReader`
+  (the whole table, read-only, as column names and rows) and `ServingTable`; `read_serving`,
+  which checks the policy (`preferred` or `remote`) and the size and row limits
+  (`MAX_SERVING_BYTES`, `MAX_SERVING_ROWS`) before reading, verifies the rows with
+  `verify_rows`, and returns a `pyarrow.Table` in the declared column order and types, with
+  filters and projections applied after verification and never pushed down; `check_limits`;
+  `batches`. No reader is registered.
+- `load` and `stream` read a serving copy with a content receipt as rows: when the router
+  reaches one (under `preferred` or `remote`), the policy and limits are checked (the cache's
+  Parquet limit, the serving row limit), the location's target is opened with `Targets.open`,
+  the registered reader must be a `RowReader` (else a `ResolutionError`, before reading), and
+  `read_serving` runs it with the call's policy, columns and filters; nothing is cached, and
+  `stream` builds its batches from the verified table. `preferred` moves on after rows that do
+  not verify or a reader error, `remote` does not, and `offline` and `canonical` never reach a
+  serving copy; `output="path"` refuses one before anything is requested. Locations with a
+  Parquet receipt are read as before. A8 to A10 only register a `ReaderSpec` whose factory
+  returns a `RowReader`.
+- `RetrievalMetadata.content_sha256` and metadata schema version 2 (`SCHEMA_VERSION` is 2,
+  `SCHEMA_VERSIONS` is `(1, 2)`): a record of rows read from a serving copy and verified by
+  their content hash carries it and is version 2, frozen in
+  `tests/golden/retrieval-metadata-v2.json`; every other record is version 1, unchanged.
+  `schema_version` is now derived from the record, and no longer a constructor argument (0.1.0
+  accepted only `1` there).
+
 ## [0.1.0] - 2026-12-07
 
 First version: the retrieval policies and the verified cache, the public-registry transport for

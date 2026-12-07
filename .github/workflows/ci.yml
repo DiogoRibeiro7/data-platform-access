@@ -213,7 +213,7 @@ jobs:
               policies = ["offline", "canonical", "local", "preferred", "remote", "hybrid"]
               assert [policy.value for policy in Policy] == policies
               assert SUPPORTED_POLICIES == {Policy.OFFLINE, Policy.CANONICAL}
-              assert SCHEMA_VERSION == 1
+              assert SCHEMA_VERSION == 2
               with tempfile.TemporaryDirectory() as directory:
                   cache = Cache(CacheConfig.from_env({"DATA_PLATFORM_CACHE_DIR": directory}))
                   payload = b"year,value\n2024,1.5\n"
@@ -538,6 +538,66 @@ jobs:
 
 
           check_placements()
+
+          # A7b content and serving: no extra. From the installed wheel: the content hash of a
+          # small Parquet written here is core's canonical hash of its rows, and a table that
+          # records it is encoded with a serving copy whose receipt verified it; verify_rows
+          # refuses a changed value without repeating it; the metadata schema is version 2; and
+          # no reader of rows is registered (the router refuses the serving copy).
+          def check_content():
+              import io
+
+              import pyarrow
+              import pyarrow.parquet
+              from data_platform_core.tables import canonical_sha256
+
+              from data_platform_access import content, placements
+              from data_platform_access.errors import VerificationFailed
+              from data_platform_access.result import SCHEMA_VERSION, SCHEMA_VERSIONS
+              from data_platform_access.serving import RowReader, read_serving
+              from data_platform_access.targets import reader_for
+
+              assert SCHEMA_VERSIONS == (1, 2) and SCHEMA_VERSION == 2
+              assert callable(read_serving) and isinstance(RowReader, type)
+              sink = io.BytesIO()
+              years = pyarrow.array([2024, 2025], pyarrow.int32())
+              table = pyarrow.table({"year": years, "value": [1.5, None]})
+              pyarrow.parquet.write_table(table, sink)
+              rows = ((2024, 1.5), (2025, None))
+              found = content.content_sha256_of_parquet(sink.getvalue(), rows=2)
+              assert found == canonical_sha256(("year", "value"), rows)
+              expected = content.ExpectedContent(
+                  label="location example-b (serving, example-sql/table)",
+                  columns=("year", "value"),
+                  content_sha256=found,
+                  rows=2,
+              )
+              content.verify_rows(("year", "value"), rows, expected)
+              changed = ((2024, 98765.25), (2025, None))
+              try:
+                  content.verify_rows(("year", "value"), changed, expected)
+              except VerificationFailed as error:
+                  assert "98765.25" not in str(error) and "example-b" in str(error)
+              else:
+                  raise AssertionError("a changed value verified")
+              sha256 = "a" * 64
+              parquet = placements.Receipt("parquet_sha256", sha256, "b" * 64)
+              rows_receipt = placements.Receipt("content_sha256", found, "b" * 64)
+              located = (
+                  placements.Location("example-a", "s3", "parquet", "canonical", parquet),
+                  placements.Location(
+                      "example-b", "example-sql", "table", "serving", rows_receipt
+                  ),
+              )
+              placed = placements.TablePlacement("example.counts", sha256, located, found)
+              base = placements.BaseCatalogue("catalog/v2", "c" * 64)
+              payload = placements.encode(base, [placed])
+              identity = placements.identity_of(payload)
+              assert placements.read_manifest(payload, identity).tables == (placed,)
+              assert reader_for("example-sql", "table") is None
+
+
+          check_content()
 
           print(f"{extra}: checked {len(names) + 1} modules from {location}")
           PY

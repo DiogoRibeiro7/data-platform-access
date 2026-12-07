@@ -24,8 +24,9 @@ Parts of the code are being extracted from
 one pull request per area ([below](#modules)); [PROVENANCE.md](PROVENANCE.md) lists the source
 commit, the original path of every file and what changed. The cache, the policies, results
 and errors (A1), the registry transport (A2), the contracts (A3), the client (A4), the
-raw-file facade (A5), partitioned tables (A6) and placements, targets and the router (A7) are
-here; the subsections still marked "Planned" have not arrived. Its design and the migration it
+raw-file facade (A5), partitioned tables (A6), placements, targets and the router (A7) and
+content hashes for serving copies (A7b) are here; the subsections still marked "Planned" have
+not arrived. Its design and the migration it
 belongs to are described in the
 [data-platform-lab architecture records](https://github.com/DiogoRibeiro7/data-platform-lab/tree/main/docs/architecture),
 the retrieval policies and the cache in
@@ -85,7 +86,7 @@ which the client and the raw facade build.
 |---|---|---|
 | `data_platform_access.policy` | `Policy`, with the six names of ADR 0006 (`offline`, `canonical`, `local`, `preferred`, `remote`, `hybrid`); `parse_policy` accepts the exact names only, and `require_supported` passes `offline` and `canonical` and refuses the other four with `PolicyNotSupported`, never lowering them to another policy | none |
 | `data_platform_access.cache` | `CacheConfig` (the two directories, the limits, `from_env`) and `Cache`: `lookup` and `store` (the primitives), `resolve` (the cache, then one `Fetcher` under the policy), `usage`, `verify`, `invalidate` and `stats` (hits, misses, bytes fetched) | none |
-| `data_platform_access.result` | `Retrieved[T]` and `RetrievalMetadata` (schema version 1): the resolved version, provider, role, transport and policy of every result, whether it came from the cache, and that it was verified; `describe()` gives JSON, frozen in `tests/golden/retrieval-metadata-v1.json` | none |
+| `data_platform_access.result` | `Retrieved[T]` and `RetrievalMetadata` (schema version 1; version 2, from A7b, for rows verified by their content hash): the resolved version, provider, role, transport and policy of every result, whether it came from the cache, and that it was verified; `describe()` gives JSON, frozen in `tests/golden/retrieval-metadata-v1.json` and `retrieval-metadata-v2.json` | none |
 | `data_platform_access.errors` | `AccessError` (a `ValueError`) and `NotInCache`, `VerificationFailed`, `PolicyRefused`, `PolicyNotSupported` (a `PolicyRefused`) and `ResolutionError`: each names the policy and the locations tried, keeps the lower layer's error as `__cause__`, and has a sanitised message | none |
 
 **Where the cache lives.** `DATA_PLATFORM_CACHE_DIR` holds `raw/` and `curated/`, and
@@ -595,25 +596,43 @@ dataset order, its canonical location first, then by provider):
 ```json
 {"base": {"catalog_sha256": "<64 hex>", "namespace": "catalog/v2"},
  "schema_version": 4,
- "tables": [{"dataset_id": "example.counts", "parquet_sha256": "<64 hex>",
+ "tables": [{"content_sha256": "<64 hex, or null>", "dataset_id": "example.counts",
+             "parquet_sha256": "<64 hex>",
              "locations": [{"engine": "s3", "format": "parquet", "provider_id": "example-a",
                             "receipt": {"parquet_sha256": "<64 hex>", "reference": "<64 hex>"},
-                            "role": "canonical"}]}]}
+                            "role": "canonical"},
+                           {"engine": "example-sql", "format": "table",
+                            "provider_id": "example-b",
+                            "receipt": {"content_sha256": "<64 hex>", "reference": "<64 hex>"},
+                            "role": "serving"}]}]}
 ```
 
 A location has exactly a `provider_id`, an `engine`, a `format` (logical names: lowercase words of
 letters and digits joined by hyphens), a `role` (`canonical` or `serving`) and a `receipt`: the
 hash an independent verification found, named by what it verified, and a `reference`, the SHA-256
 of the receipt record. Each table has exactly one canonical location, of format `parquet`, whose
-receipt is its Parquet artifact's SHA-256 (`TableEntry.parquet_sha256` of the base entry). ADR
-0005 asks a serving copy's receipt to equal the table's canonical content hash (core's
-`canonical_sha256` over its rows, which connectors' publication ledgers record as
-`content_sha256`); neither a v1 nor a v2 catalogue records that hash (`TableEntry` has
-`parquet_sha256`, `vintage_sha256` and, for v1, `model_sql_sha256`; `generic_details` the v2
-curation's input hashes), so a `content_sha256` receipt cannot be verified and is refused. What
-can be verified is supported: a serving copy of the Parquet artifact itself, whose receipt is the
-artifact's SHA-256 and whose bytes every read verifies again. Serving copies in other engines and
-formats (A8 to A10) need a base that records the content hash.
+receipt is its Parquet artifact's SHA-256 (`TableEntry.parquet_sha256` of the base entry).
+
+**Serving copies.** A serving location is a copy a read may use instead of the canonical one, and
+its receipt says how every read verifies it. A copy of format `parquet` is the artifact itself,
+byte for byte: its receipt is the artifact's SHA-256 (`parquet_sha256`), and every read verifies
+its bytes again into the cache. A copy in another engine and format, read as rows (the
+relational, document and analytical readers of A8 to A10), has a `content_sha256` receipt: the
+table's **canonical content hash**, core's `canonical_sha256` over its column names and rows
+(independent of row order, and normalising each driver's value types), which is the hash
+connectors' publication plans compute, their verification gates recompute over the rows read
+back, and their acceptance ledgers record as `content_sha256`. Neither a v1 nor a v2 base records
+it (`TableEntry` has `parquet_sha256`, `vintage_sha256` and, for v1, `model_sql_sha256`), so the
+placement catalogue records it for each table, as `content_sha256`: always written (`null` for a
+table that records none), part of the canonical form and so of the identity, and required as soon
+as one of the table's locations has a `content_sha256` receipt. A content receipt is refused on a
+location of format `parquet` (canonical or serving), on a table that records no
+`content_sha256`, and when it differs from the table's; each refusal names the location by its
+logical names and repeats no value. Every read of such a copy verifies its rows again by that hash
+before anything is returned, and filters and projections are applied only after that (A7b,
+below). A publisher computes the hash from the table's canonical Parquet with
+`content.content_sha256_of_parquet`, and a deployment proves a placement catalogue's hashes before
+research pins it with `DataClient.verify_placements`.
 
 **Targets.** A location never names where it is; a machine does, in its environment, read when a
 location is first opened and never before:
@@ -678,7 +697,8 @@ provider, and never raises a quota.
   table hash disagrees with its base is refused, and no other version is tried.
 - **No unverified serving copy.** A location without a receipt that matches its base table is
   refused when the catalogue is read, and every location's bytes are verified into the cache by
-  their Parquet SHA-256 before they are returned.
+  their Parquet SHA-256 before they are returned; a serving copy read as rows is verified by the
+  table's content hash (A7b).
 - **No endpoint or account data.** A location has exactly its five keys, of logical names; values
   shaped like URLs, hosts, buckets, paths, e-mail addresses, account, project or key identifiers
   are refused, and no message shows a refused value.
@@ -691,7 +711,8 @@ provider, and never raises a quota.
   string.
 - **v1 and v2 unchanged.** Their reads, metadata and the Scenario A, E and J goldens are as before;
   the metadata of a placement read is the same `RetrievalMetadata` (schema version 1), with the
-  placement identity as `catalog_sha256` and the chosen location's provider ID and role.
+  placement identity as `catalog_sha256` and the chosen location's provider ID and role (rows
+  read from a serving copy are schema version 2, A7b).
 
 **Scenarios G, H and I** ([`tests/acceptance/`](tests/acceptance)), with the network guard
 allowing nothing and local directories as providers P1 and P2. G: three placements of one base
@@ -704,6 +725,178 @@ not verify; no case reads another version (the archive holds one), the archive's
 registry. I: quotas at and above 85% and 95%, unknown and lower-bound usage and an unregistered
 provider refuse as above, under `canonical`, `preferred` and `remote`; cached tables are served
 under `canonical` and `offline` without consulting the quota; nothing is activated.
+
+### A7b: content hashes for serving copies
+
+The table's canonical content hash in a placement catalogue, the one place access computes and
+checks it, the independent proof of a placement catalogue against its canonical Parquet, and the
+contract the serving readers of A8 to A10 implement, wired into the client: `load` and `stream`
+read a serving copy of rows through whatever `RowReader` is registered for its engine and format,
+so a reader only registers itself and never touches the client or the router. No reader of rows
+is registered here: a `content_sha256` location is refused by the router's reader gate until one
+is.
+
+| Module | Contents | Extra |
+|---|---|---|
+| `data_platform_access.content` | `content_sha256_of(source: SourceTable) -> str`; `content_sha256_of_parquet(path, *, columns=None, rows=None) -> str` (a path or the verified bytes) and `parquet_rows`, which read the Parquet with connectors' `read_parquet_rows`, as the lakehouse's `archive.source` does; `verify_rows(column_names, rows, expected) -> None` and `ExpectedContent` (`of(placement, location)`); `ContentError` | none |
+| `data_platform_access.serving` | `RowReader`, the protocol a reader of rows implements, and `ServingTable`, the table it reads; `read_serving(placement, location, reader, setting, *, policy, columns=(), filters=(), max_bytes=MAX_SERVING_BYTES, max_rows=MAX_SERVING_ROWS, locations=()) -> Retrieved`; `check_limits`; `MAX_SERVING_BYTES` (64 MiB, the cache's limit for a Parquet entry), `MAX_SERVING_ROWS` (2,000,000, the lakehouse catalogue's bound on a table), `SERVING_POLICIES`, `ARROW_TYPES`; `batches(table, batch_size)` | none |
+| `data_platform_access.placements` | A7b lines: `TablePlacement.content_sha256` and `Placement.content_sha256`, written by `encode`, read by `read_manifest`, with the content receipt rules above | none |
+| `data_platform_access.result` | A7b lines: `RetrievalMetadata.content_sha256`; `SCHEMA_VERSION` 2 and `SCHEMA_VERSIONS` (1, 2): a record is version 2 exactly when it carries `content_sha256` | none |
+| `data_platform_access.client` | `DataClient.verify_placements(version, *, policy=None) -> Retrieved[dict]`; `load` and `stream` read a serving copy with a content receipt through its registered `RowReader` and `read_serving` | none |
+
+**How a publisher computes `content_sha256`.** From the table's canonical Parquet, checked
+against its base entry's declared columns and row count so that another file is refused rather
+than hashed; or from the `SourceTable` a connectors publication plan was built from, which gives
+the same hash (`PublicationPlan.build(source).content_sha256` and the document, MotherDuck and
+BigQuery plans compute exactly this):
+
+```python
+from data_platform_access.content import content_sha256_of, content_sha256_of_parquet
+from data_platform_access.placements import BaseCatalogue, Location, Receipt, TablePlacement, encode
+
+content = content_sha256_of_parquet(
+    "parquet/v1/<sha256>.parquet", columns=entry.definition.columns, rows=entry.rows
+)
+assert content == content_sha256_of(source)  # the SourceTable source_from_catalog reads from it
+serving = Location(
+    "example-b",
+    "example-sql",
+    "table",
+    "serving",
+    Receipt("content_sha256", content, reference),  # the hash the copy's own verification found
+)
+table = TablePlacement("example.counts", entry.parquet_sha256, (canonical, serving), content)
+payload = encode(BaseCatalogue("catalog/v2", base_sha256), [table])
+```
+
+The receipt is the evidence of the copy's own verification (connectors' `verify` gates read the
+rows back and recompute the hash), never the publisher's expectation copied: `reference` is the
+SHA-256 of that receipt record.
+
+**Proving a placement catalogue.** `client.verify_placements(version)` reads the placement
+catalogue and its base as `load` does, checks the tables' sizes against the cache's limit and
+budget before any is fetched, then reads each table's canonical Parquet, verified by its SHA-256,
+from the cache or, under `canonical`, from its one canonical location (never a serving copy,
+never another version), computes `content_sha256_of_parquet` over the verified bytes in the base
+entry's declared columns and row count, and compares it with the recorded hash. It runs under
+`offline` (the cache alone) or `canonical`, and refuses every other policy with
+`PolicyNotSupported`; a version the cache holds as a v1, v2 or v3 catalogue is refused, and a
+version that is not a placement catalogue is never replaced by its base. The first mismatch is
+`VerificationFailed`, naming the table, the recorded and found hashes and how many tables verified
+before it, and no later table is read. The value reports, per table, its dataset ID, Parquet
+SHA-256, the content hash found and `status` (`verified`, or `unrecorded` when the catalogue
+records none); the metadata has one record per table read. `load` and `stream` never run it: they
+verify bytes, and a placement catalogue whose recorded hash is wrong still loads its canonical
+Parquet.
+
+**Reading a serving copy as rows.** When `load` or `stream` reaches, through the router, a
+serving location whose receipt verified `content_sha256`, the table is not fetched into the
+cache. Under `preferred` and `remote` only (`offline` reads the cache and `canonical` the
+canonical Parquet, so neither ever reaches a serving copy), the client checks the policy, the
+table's declared Parquet size against the cache's limit for a Parquet entry and its row count
+against `MAX_SERVING_ROWS`, all before the location's target is opened; then `Targets.open`
+builds the reader registered for the location's engine and format, which must be a `RowReader`
+(another reader is a `ResolutionError`, before anything is read), and `read_serving` runs it with
+the call's policy, columns and filters. A location with a Parquet receipt is read as bytes, as
+before, and so is every read that needs the verified file (`output="path"`, which refuses a
+serving copy of rows before anything is requested, and `verify_placements`). A cached table is
+served from the cache under every policy, as before.
+
+A `RowReader`'s `read_rows(setting, location, table)` reads **the whole table**, read-only, and
+returns `(column_names, rows)`. It takes no projection, filter, limit or query.
+`read_serving` runs it for one location of a placement, in this order: the arguments (a
+`serving` location with a content receipt, the reader and target setting of its provider, the
+columns and filters as `load` takes them), then the policy (`preferred` or `remote`, else
+`PolicyRefused`) and the limits (the table's declared Parquet size and row count against
+`max_bytes` and `max_rows`, `PolicyRefused`), then unknown columns, all before the reader is
+called. Then the rows are verified whole with `verify_rows`: the column names against the
+declared columns, in order; the declared row count; then the content hash. Any difference is
+`VerificationFailed`, naming the location by its logical names, never a host, a credential or a
+value read; an error the reader raises is a `ResolutionError` naming only its type. The verified
+rows become a `pyarrow.Table` in the declared column order and types (`ARROW_TYPES`; the
+catalogue declares no nullability, so every field is nullable), and values that verify but do
+not fit their declared type are `VerificationFailed` as well.
+
+**Filters and projections are applied after verification, never pushed down.** A subset of a
+table cannot be verified against the whole table's hash, so a serving read always reads and
+verifies the whole table, then filters and projects it in Arrow. The metadata is schema version
+2: `RetrievalMetadata` with `content_sha256`, `role` `serving`, the location's `provider_id`,
+transport `archive` (the copy is read from where it is placed, as a location's Parquet is; the
+cache holds no rows) and the reader's least privilege.
+
+Under the router, rows that do not verify are `VerificationFailed`, and an error of the reader
+(or a reader that is not a `RowReader`, or a provider without a usable target) a
+`ResolutionError`, so `preferred` moves on to the next location exactly as it does after bytes
+that do not verify, and `remote` tries nothing else; a limit refused, or a credential broader
+than least privilege when that is required, is `PolicyRefused`, which stops `preferred` as well.
+`stream` builds its record batches from the verified table (`serving.batches`).
+
+**Registering a reader of rows (A8 to A10).** A reader registers one `ReaderSpec` per engine and
+format, at import or from a loader added to `targets.READERS` (run before every lookup), and
+nothing else:
+
+```python
+from data_platform_core.config.providers import Capability
+
+from data_platform_access.targets import ReaderSpec, register_reader
+
+
+def example_reader(setting, environ, require_least_privilege):  # the ReaderFactory signature
+    # setting: TargetSetting(provider_id, variable, kind, argument) parsed from
+    #   DATA_PLATFORM_TARGET_<PROVIDER> = "<kind>:<argument>" (the argument is never shown);
+    # environ: the environment the setting was read from, for the reader's own credentials;
+    # require_least_privilege: the client's setting. Raise TargetError (or TargetRefused for a
+    # credential broader than least privilege when it is required), naming settings, never values.
+    return ExampleRowReader(setting.provider_id, ...)  # a serving.RowReader
+
+
+register_reader(ReaderSpec("example-sql", "table", Capability.RELATIONAL_SQL, example_reader))
+```
+
+- `engine` and `format` are the logical names the placement catalogue's locations carry; one
+  reader per pair, and registering an equal spec again is a no-op.
+- `capability` is what the location's provider must offer: the router refuses a provider
+  registered with connectors that is `inactive` or documents it as `unsupported`.
+- The factory is called by `Targets.open(location, require_least_privilege=...)` as
+  `factory(Targets.setting(location.provider_id), environ, require_least_privilege)`, only when
+  that location is about to be read (after the cache, the gates and the limits), never earlier.
+- It returns a `serving.RowReader`: `provider_id` (the location's), `least_privilege` (`True`
+  for a read-only credential, `False` for a broader one, `None` when none is used), and
+  `read_rows(setting, location, table: ServingTable)`, which returns every row of the table
+  (`table.dataset_id`, `table.parquet_sha256` identify the copy; `table.columns` are the
+  declared `(name, type)` pairs) as column names and rows of the Python types a Parquet reader
+  gives. Any error it raises becomes a `ResolutionError` naming only its type; an `AccessError`
+  is raised as it is.
+
+**What it guarantees**, each tested in [`tests/test_placements.py`](tests/test_placements.py),
+[`tests/test_content.py`](tests/test_content.py), [`tests/test_serving.py`](tests/test_serving.py),
+[`tests/test_client_serving.py`](tests/test_client_serving.py),
+[`tests/test_client_verify_placements.py`](tests/test_client_verify_placements.py) and
+[`tests/test_result.py`](tests/test_result.py):
+
+- **One hash.** `content_sha256_of` and `content_sha256_of_parquet` agree with connectors' MySQL,
+  document, MotherDuck and BigQuery publication plans, computed through connectors' own code, and
+  with the `SourceTable` the lakehouse's `source_from_catalog` reads from a published archive.
+- **No unverified content receipt.** A content receipt on a Parquet-format location, without a
+  recorded `content_sha256`, or that differs from it is refused when the catalogue is read and by
+  the encoder.
+- **Rows verified whole.** One changed value, a missing, extra or reordered column, a missing or
+  extra row are `VerificationFailed`; filters and projections only after verification.
+- **Through the client.** With a fake `RowReader` registered by `register_reader`, `load` and
+  `stream` under `remote` return the serving copy's rows, verified and equal to the canonical
+  read, with version 2 metadata; `preferred` moves on to the canonical Parquet after a changed
+  value or a reader error, `remote` does not, and `canonical` and `offline` never build or call
+  the reader; the reader is always asked for the whole table in the declared columns; an
+  installed reader that is not a `RowReader` is refused before reading.
+- **Limits first.** The policy, size and row limits are checked before the target is opened and
+  the reader called, and `verify_placements` checks the cache's limit and budget before any
+  table is fetched.
+- **No fallback, no substitution.** `verify_placements` reads the canonical location only, never
+  a serving copy or another version, and fails on the first mismatch.
+- **Clean errors.** No credential, host, bucket, target path, query string or value read appears
+  in an error.
+- **Metadata.** Version 1 records and goldens are unchanged; version 2 is frozen in
+  `tests/golden/retrieval-metadata-v2.json`.
 
 ## Installation
 

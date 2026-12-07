@@ -66,6 +66,27 @@ under the policy, through a target resolved from local settings
 metadata names that location's provider and role, with the transport ``archive``. Every other
 call, and every v1 or v2 version, reads exactly as before.
 
+**Content hashes** (A7b): a placement catalogue records each table's canonical content hash
+(``content_sha256``, :mod:`~data_platform_access.content`). :meth:`~DataClient.
+verify_placements` proves a pinned placement catalogue's hashes before research pins it: it
+reads each table's canonical Parquet under the call's policy (the cache, then the table's one
+canonical location, nothing else) and compares the hash of its rows with the recorded one,
+failing on the first mismatch. It is never run implicitly.
+
+**Serving copies read as rows** (A7b): when ``load`` or ``stream`` reaches, through the router,
+a serving location whose receipt verified the table's ``content_sha256`` (a copy in another
+engine; only ``preferred`` and ``remote`` reach one), the table is not fetched into the cache.
+The location's limits are checked against the policy and the cache's Parquet limit first; then
+its target is opened (:meth:`Targets.open <data_platform_access.targets.Targets.open>`), the
+reader registered for its engine and format must be a :class:`~data_platform_access.serving.
+RowReader`, and :func:`~data_platform_access.serving.read_serving` reads the whole table,
+verifies its rows against the content hash, and only then applies the call's columns and
+filters. Rows that do not verify are :class:`~data_platform_access.errors.VerificationFailed`
+and an error of the reader a :class:`~data_platform_access.errors.ResolutionError`, so
+``preferred`` moves on as after bytes that do not verify, and ``remote`` does not. The metadata
+is schema version 2 (``content_sha256``, role ``serving``, transport ``archive``, not from the
+cache). Locations with a Parquet receipt are read as bytes, as before.
+
 Errors are :class:`~data_platform_access.errors.AccessError`s naming the policy and the
 locations tried; one that wraps the lakehouse's, connectors' or a store's error keeps it as
 ``__cause__`` and names only its type, so no credential, signed URL or query string reaches a
@@ -108,19 +129,26 @@ from data_platform_lakehouse.archive.partitioned import (
 )
 from data_platform_lakehouse.archive.registry import RegistryError
 
-from data_platform_access import outputs, placements
+from data_platform_access import content, outputs, placements, serving
 from data_platform_access.cache import Cache, CacheConfig, CachedEntry, EntryKind, Fetcher
 from data_platform_access.contracts.article import read_contract
 from data_platform_access.contracts.article import resolve_contract as resolve_article
 from data_platform_access.errors import (
     AccessError,
+    PolicyNotSupported,
     PolicyRefused,
     ResolutionError,
     VerificationFailed,
     shown,
 )
 from data_platform_access.outputs import Filter, Output, SelectionError
-from data_platform_access.placements import BaseCatalogue, Location, Placement, PlacementError
+from data_platform_access.placements import (
+    BaseCatalogue,
+    Location,
+    Placement,
+    PlacementCatalogue,
+    PlacementError,
+)
 from data_platform_access.policy import (
     DEFAULT_POLICY,
     ROUTED_POLICIES,
@@ -137,6 +165,7 @@ from data_platform_access.targets import (
     TargetError,
     TargetRefused,
     Targets,
+    TargetSetting,
 )
 
 POLICY_VARIABLE = "DATA_PLATFORM_POLICY"
@@ -169,6 +198,51 @@ _PROBED = (Policy.CANONICAL, Policy.PREFERRED, Policy.REMOTE)
 archive."""
 _CACHE_ONLY = Router(Targets({}))
 """Routes the reads that need no location (a cache hit, offline) for a client without a router."""
+_VERIFYING = (Policy.OFFLINE, Policy.CANONICAL)
+"""The policies of :meth:`DataClient.verify_placements`: the cache, then one canonical location."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Rows:
+    """What a read that reaches a serving copy of rows applies to them, after verification."""
+
+    columns: tuple[str, ...] = ()
+    filters: tuple[Filter, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _PlacedRead:
+    """One placed table read: its Parquet artifact verified into the cache, or verified rows."""
+
+    entry: TableEntry
+    metadata: RetrievalMetadata
+    cached: CachedEntry | None = None
+    """The verified Parquet artifact in the cache; ``None`` when rows were read."""
+    rows: Any = None
+    """The verified rows of a serving copy, as Arrow, with the columns and filters applied."""
+
+
+@contextmanager
+def _target_errors(
+    location: Location, policy: Policy, locations: tuple[str, ...]
+) -> Iterator[None]:
+    """Report a location's target that is refused or unusable; nothing was requested."""
+    try:
+        yield
+    except TargetRefused as error:
+        raise PolicyRefused(
+            f"{location.label.capitalize()} is refused: {error} Nothing was requested.",
+            policy=policy,
+            locations=locations,
+        ) from error
+    except TargetError as error:
+        raise ResolutionError(
+            f"{location.label.capitalize()} has no usable target on this machine: {error} "
+            "Nothing was requested.",
+            policy=policy,
+            locations=locations,
+            cause=error,
+        ) from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -669,14 +743,21 @@ def _record(
 
 
 def _check_budget(
-    session: _Session, artifacts: Sequence[tuple[str, int]], *, whole: str, unit: str
+    session: _Session,
+    artifacts: Sequence[tuple[str, int]],
+    *,
+    whole: str,
+    unit: str,
+    fetches: bool | None = None,
 ) -> None:
     """Refuse, before any is fetched, an artifact over the limit or a batch over the budget.
 
     ``artifacts`` are ``(sha256, size_bytes)`` pairs; those already cached are not counted.
     ``whole`` names the batch in errors ("The contract") and ``unit`` its artifacts ("table").
+    ``fetches`` says whether a miss may be fetched; by default, whether the session has an
+    archive.
     """
-    if session.location is None:
+    if not (session.location is not None if fetches is None else fetches):
         return
     cache = session.cache
     pending: dict[str, int] = {}
@@ -1117,13 +1198,13 @@ class DataClient:
                 cause=error,
             ) from error
 
-    def _placement(self, session: _Session, dataset: str, version: str) -> Placement:
-        """The table's placement in the placement catalogue ``version``, read verified."""
+    def _catalogue(self, session: _Session, version: str) -> PlacementCatalogue:
+        """The placement catalogue ``version`` and its base, read verified and bound."""
         kind = EntryKind.CATALOGUE_V4
         cached = session.resolve(kind, version, None)
         payload = _verified_bytes(session, kind, cached.path, version, None)
         try:
-            catalogue = placements.parse(payload, version, lambda base: self._base(session, base))
+            return placements.parse(payload, version, lambda base: self._base(session, base))
         except PlacementError as error:
             raise ResolutionError(
                 f"The placement catalogue {version} was refused: {error}",
@@ -1131,7 +1212,11 @@ class DataClient:
                 locations=session.locations(kind),
                 cause=error,
             ) from error
-        placement = catalogue.placement(dataset)
+
+    def _placement(self, session: _Session, dataset: str, version: str) -> Placement:
+        """The table's placement in the placement catalogue ``version``, read verified."""
+        kind = EntryKind.CATALOGUE_V4
+        placement = self._catalogue(session, version).placement(dataset)
         if placement is None:
             raise ResolutionError(
                 f"The placement catalogue {version} holds no table {dataset}; another version "
@@ -1145,24 +1230,10 @@ class DataClient:
         self, router: Router, location: Location, policy: Policy, locations: tuple[str, ...]
     ) -> ArtifactReader:
         """Build the reader of one location, from its provider's local target setting."""
-        try:
+        with _target_errors(location, policy, locations):
             reader = router.targets.open(
                 location, require_least_privilege=self._require_least_privilege
             )
-        except TargetRefused as error:
-            raise PolicyRefused(
-                f"{location.label.capitalize()} is refused: {error} Nothing was requested.",
-                policy=policy,
-                locations=locations,
-            ) from error
-        except TargetError as error:
-            raise ResolutionError(
-                f"{location.label.capitalize()} has no usable target on this machine: {error} "
-                "Nothing was requested.",
-                policy=policy,
-                locations=locations,
-                cause=error,
-            ) from error
         if not isinstance(reader, ArtifactReader):
             raise ResolutionError(
                 f"The reader of {location.label} does not open Parquet artifacts.",
@@ -1171,6 +1242,59 @@ class DataClient:
             )
         return reader
 
+    def _read_rows(
+        self,
+        router: Router,
+        placement: Placement,
+        location: Location,
+        policy: Policy,
+        rows: _Rows | None,
+        cache_location: str,
+    ) -> Retrieved[Any]:
+        """Read a serving copy of rows: limits, its target, its RowReader, verified rows.
+
+        The policy and the limits (the cache's Parquet limit, and the serving row limit) are
+        checked before the target is opened; the reader installed for the location's engine
+        and format must be a :class:`~data_platform_access.serving.RowReader`, refused before
+        anything is read otherwise. :func:`~data_platform_access.serving.read_serving` reads
+        the whole table, verifies it, then applies ``rows``' columns and filters.
+        """
+        locations = (cache_location, location.label)
+        if rows is None:
+            raise ResolutionError(
+                f"{location.label.capitalize()} is a serving copy read as rows: it holds no "
+                "Parquet artifact, and this read needs the verified file. Nothing was requested.",
+                policy=policy,
+                locations=locations,
+            )
+        limit = self._cache.config.max_artifact_bytes
+        serving.check_limits(
+            placement, location, policy=policy, max_bytes=limit, locations=(cache_location,)
+        )
+        with _target_errors(location, policy, locations):
+            reader = router.targets.open(
+                location, require_least_privilege=self._require_least_privilege
+            )
+            setting: TargetSetting = router.targets.setting(location.provider_id)
+        if not isinstance(reader, serving.RowReader):
+            raise ResolutionError(
+                f"The reader installed for {location.engine}/{location.format} locations is not "
+                f"a RowReader, so {location.label} cannot be read as rows. Nothing was read.",
+                policy=policy,
+                locations=locations,
+            )
+        return serving.read_serving(
+            placement,
+            location,
+            reader,
+            setting,
+            policy=policy,
+            columns=rows.columns,
+            filters=rows.filters,
+            max_bytes=limit,
+            locations=(cache_location,),
+        )
+
     def _placed(
         self,
         session: _Session,
@@ -1178,9 +1302,28 @@ class DataClient:
         version: str,
         needed: Sequence[str],
         provider: str | None,
-    ) -> tuple[TableEntry, CachedEntry, RetrievalMetadata]:
+        rows: _Rows | None = None,
+    ) -> _PlacedRead:
         """Read one table of a placement catalogue: the cache, then where the router says."""
         placement = self._placement(session, dataset, version)
+        return self._read_placed(session, placement, needed, provider, rows)
+
+    def _read_placed(
+        self,
+        session: _Session,
+        placement: Placement,
+        needed: Sequence[str],
+        provider: str | None,
+        rows: _Rows | None = None,
+    ) -> _PlacedRead:
+        """Read one placed table: the cache, then where the router says.
+
+        A location with a Parquet receipt is read as bytes, verified into the cache. A serving
+        location with a content receipt is read as rows (:meth:`_read_rows`), shaped by
+        ``rows``; without ``rows`` (the path output, ``verify_placements``) it is refused before
+        anything is requested, which ``preferred`` moves on from.
+        """
+        dataset, version = placement.dataset_id, placement.catalog_sha256
         entry = placement.entry
         self._check_columns(session, entry, needed)
         policy = session.policy
@@ -1210,7 +1353,11 @@ class DataClient:
         else:
             readers: dict[str, ArtifactReader] = {}
 
-            def attempt(location: Location) -> CachedEntry:
+            def attempt(location: Location) -> CachedEntry | Retrieved[Any]:
+                if location.receipt.verified == "content_sha256":
+                    return self._read_rows(
+                        router, placement, location, policy, rows, cache_location
+                    )
                 locations = (cache_location, location.label)
 
                 @contextmanager
@@ -1225,7 +1372,10 @@ class DataClient:
                     EntryKind.PARQUET, sha256, size, policy=policy, fetcher=fetcher
                 )
 
-            chosen, cached = router.read(route, attempt, cache_location=cache_location)
+            chosen, value = router.read(route, attempt, cache_location=cache_location)
+            if isinstance(value, Retrieved):
+                return _PlacedRead(entry, value.records[0], rows=value.value)
+            cached = value
             least_privilege = readers[chosen.provider_id].least_privilege
         from_cache = cached.from_cache
         metadata = RetrievalMetadata(
@@ -1241,7 +1391,7 @@ class DataClient:
             verified=True,
             least_privilege=None if chosen is None or from_cache else least_privilege,
         )
-        return entry, cached, metadata
+        return _PlacedRead(entry, metadata, cached)
 
     def describe(
         self, dataset: str, *, version: str, policy: Policy | str | None = None
@@ -1290,7 +1440,11 @@ class DataClient:
         needed = outputs.referenced(selected, conditions)
         session = self._recognise(session, version, provider)
         if session.routed:
-            entry, cached, metadata = self._placed(session, dataset, version, needed, provider)
+            rows = None if chosen == "path" else _Rows(selected, conditions)
+            read = self._placed(session, dataset, version, needed, provider, rows)
+            if read.cached is None:
+                return Retrieved(outputs.convert(read.rows, chosen), read.metadata)
+            entry, cached, metadata = read.entry, read.cached, read.metadata
         else:
             entry, cached = self._table(session, dataset, version, needed)
             metadata = self._metadata(session, entry, cached)
@@ -1337,7 +1491,10 @@ class DataClient:
         size = outputs.check_batch_size(batch_size)
         session = self._recognise(session, version, provider)
         if session.routed:
-            entry, cached, metadata = self._placed(session, dataset, version, selected, provider)
+            read = self._placed(session, dataset, version, selected, provider, _Rows(selected))
+            if read.cached is None:
+                return Retrieved(serving.batches(read.rows, size), read.metadata)
+            entry, cached, metadata = read.entry, read.cached, read.metadata
         else:
             entry, cached = self._table(session, dataset, version, selected)
             metadata = self._metadata(session, entry, cached)
@@ -1408,6 +1565,117 @@ class DataClient:
                 locations=(self._cache.location(EntryKind.PARQUET),),
                 cause=error,
             ) from error
+        return Retrieved(report, tuple(records))
+
+    def verify_placements(
+        self, version: str, *, policy: Policy | str | None = None
+    ) -> Retrieved[dict[str, object]]:
+        """Prove a placement catalogue's content hashes against its tables' canonical Parquet.
+
+        ``version`` is the placement catalogue's full SHA-256. The catalogue and its base are
+        read as ``load`` reads them (the cache, then under ``canonical`` the archive), verified
+        and bound. The sizes of the tables to fetch are checked against the cache's limit and
+        budget together, before any is fetched. Then each table, in dataset order: its canonical
+        Parquet is read verified by its Parquet SHA-256 from the cache or, under ``canonical``,
+        from its one canonical location through the router (never another location, never
+        another version; a refused or failed location fails the call), and the canonical
+        content hash of its rows (:func:`~data_platform_access.content.
+        content_sha256_of_parquet`, in the base entry's declared columns and row count) is
+        compared with the one the catalogue records. The first mismatch raises
+        :class:`~data_platform_access.errors.VerificationFailed`, and no later table is read.
+
+        ``policy`` is ``offline`` or ``canonical`` (the client's when ``None``); every other
+        policy is :class:`~data_platform_access.errors.PolicyNotSupported`. A version the cache
+        holds as a v1, v2 or v3 catalogue is refused. The value is a report: the identity, the
+        base, the policy, and per table its dataset ID, Parquet SHA-256, the content hash found,
+        and ``status`` ``verified`` (it equals the recorded one) or ``unrecorded`` (the
+        catalogue records none); the metadata has one record per table read. It is never run
+        implicitly, by ``load`` or anything else.
+        """
+        selected = parse_policy(self._policy if policy is None else policy)
+        if selected not in _VERIFYING:
+            raise PolicyNotSupported(
+                "verify_placements reads each table's canonical Parquet from the cache, then "
+                "from its one canonical location, and nothing else: it runs under offline or "
+                f"canonical, and {selected.value} is refused rather than replaced by another "
+                "policy.",
+                policy=selected,
+            )
+        _version(version, selected)
+        for kind, _ in _CATALOGUES:
+            if self._cached(kind, version):
+                raise ResolutionError(
+                    f"The catalogue {version} is a {kind.value} catalogue, not a placement "
+                    "catalogue: only a placement catalogue records content hashes, and no other "
+                    "version is tried. Nothing was fetched.",
+                    policy=selected,
+                    locations=(self._cache.location(kind),),
+                )
+        session = _Session(self, selected, routed=True)
+        catalogue = self._catalogue(session, version)
+        _check_budget(
+            session,
+            [(item.entry.parquet_sha256, item.entry.size_bytes) for item in catalogue.placements],
+            whole="The placement catalogue",
+            unit="table",
+            fetches=selected is Policy.CANONICAL,
+        )
+        cache_location = self._cache.location(EntryKind.PARQUET)
+        tables: list[dict[str, object]] = []
+        records: list[RetrievalMetadata] = []
+        for placement in catalogue.placements:
+            # Without rows, a serving copy of rows is never read: only Parquet artifacts are.
+            read = self._read_placed(session, placement, (), None)
+            entry, cached, metadata = read.entry, read.cached, read.metadata
+            if cached is None:
+                raise ResolutionError(
+                    f"The table {placement.dataset_id} was not read as its Parquet artifact.",
+                    policy=selected,
+                    locations=(self._cache.location(EntryKind.PARQUET),),
+                )
+            sha256, dataset = entry.parquet_sha256, placement.dataset_id
+            payload = _verified_bytes(
+                session, EntryKind.PARQUET, cached.path, sha256, entry.size_bytes
+            )
+            locations = (cache_location, placement.canonical.label)
+            try:
+                found = content.content_sha256_of_parquet(
+                    payload, columns=entry.definition.columns, rows=entry.rows
+                )
+            except content.ContentError as error:
+                raise VerificationFailed(
+                    f"The canonical Parquet {sha256} of {dataset} is not the table its base "
+                    f"catalogue declares, so its content hash cannot be computed: {error} The "
+                    f"placement catalogue {version} is not proven.",
+                    policy=selected,
+                    locations=locations,
+                    cause=error,
+                ) from error
+            recorded = placement.content_sha256
+            if recorded is not None and found != recorded:
+                raise VerificationFailed(
+                    f"The placement catalogue {version} records the content_sha256 {recorded} "
+                    f"for {dataset}, but the rows of its canonical Parquet {sha256} hash to "
+                    f"{found}: the catalogue is not proven ({len(tables)} table(s) verified "
+                    "before it), and no other location or version is tried.",
+                    policy=selected,
+                    locations=locations,
+                )
+            tables.append(
+                {
+                    "dataset_id": dataset,
+                    "parquet_sha256": sha256,
+                    "content_sha256": found,
+                    "status": "unrecorded" if recorded is None else "verified",
+                }
+            )
+            records.append(metadata)
+        report: dict[str, object] = {
+            "catalog_sha256": version,
+            "base": catalogue.base.describe(),
+            "policy": selected.value,
+            "tables": tables,
+        }
         return Retrieved(report, tuple(records))
 
 

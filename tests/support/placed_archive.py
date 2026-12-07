@@ -9,6 +9,11 @@ artifacts, which the object-storage reader reads through a ``local:<directory>``
 provider registry, and :func:`isolated_providers` gives one test an empty registry of its own.
 :func:`record_locations` records every target built and every artifact opened.
 
+A7b: :func:`table_content` is a base table's canonical content hash, computed by access's own
+:func:`~data_platform_access.content.content_sha256_of_parquet` from the archived Parquet;
+:func:`placed` records it with ``content=True``, and :func:`rows_location` is a serving copy in
+an example engine (``example-sql``, format ``table``) whose receipt verified that hash.
+
 Provider IDs, quotas, measurements and receipts are examples: nothing names a real provider,
 bucket, host, account or credential.
 """
@@ -35,6 +40,7 @@ from data_platform_core.config.providers import (
     Quota,
 )
 
+from data_platform_access.content import content_sha256_of_parquet
 from data_platform_access.placements import (
     BaseCatalogue,
     Location,
@@ -63,6 +69,9 @@ ENGINE = "s3"
 FORMAT = "parquet"
 NAMESPACE: Namespace = "catalog/v2"
 """The namespace of every example base: generic Silver catalogues."""
+ROWS_ENGINE = "example-sql"
+ROWS_FORMAT = "table"
+"""The example engine and format of a serving copy read as rows."""
 METRIC = "class-b-operations"
 UNIT = "operations"
 LIMIT = 1000.0
@@ -89,8 +98,32 @@ def location(
     return Location(provider_id, engine, format, role, receipt)
 
 
-def placed(base: Published, *located: tuple[str, Role]) -> list[TablePlacement]:
-    """Every table of ``base`` at each ``(provider, role)``, with receipts for its own bytes."""
+def rows_location(
+    provider_id: str, content_sha256: str, *, engine: str = ROWS_ENGINE, format: str = ROWS_FORMAT
+) -> Location:
+    """A serving copy at ``provider_id`` in another engine, whose receipt verified the content."""
+    return location(
+        provider_id,
+        content_sha256,
+        role="serving",
+        verified="content_sha256",
+        engine=engine,
+        format=format,
+    )
+
+
+def table_content(base: Published, dataset: str) -> str:
+    """The canonical content hash of ``dataset`` in ``base``, from its archived Parquet."""
+    return content_sha256_of_parquet(base.archive / artifact_key(base.parquet(dataset)))
+
+
+def placed(
+    base: Published, *located: tuple[str, Role], content: bool = False
+) -> list[TablePlacement]:
+    """Every table of ``base`` at each ``(provider, role)``, with receipts for its own bytes.
+
+    With ``content``, each table records its canonical content hash as well.
+    """
     return [
         TablePlacement(
             dataset,
@@ -98,6 +131,7 @@ def placed(base: Published, *located: tuple[str, Role]) -> list[TablePlacement]:
             tuple(
                 location(provider, base.parquet(dataset), role=role) for provider, role in located
             ),
+            table_content(base, dataset) if content else None,
         )
         for dataset in DATASETS
     ]
