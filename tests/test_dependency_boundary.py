@@ -54,7 +54,8 @@ OPTIONAL_IMPORTS: dict[str, frozenset[str]] = {
     # A4 client: the conversions of Arrow results to the optional output libraries.
     f"{PACKAGE}.outputs": frozenset({"pandas", "polars"}),
     #
-    # A5 raw facade: no extra.
+    # A5 raw facade: no extra. ``raw`` reaches the network only through
+    # ``transports.registry`` and the lakehouse's raw mirror (boto3 through connectors).
     #
     # A6 partitions: no extra.
     #

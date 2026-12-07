@@ -77,6 +77,31 @@ and removes the markers.
 
 <!-- A5 raw facade -->
 
+- Added: `raw` - `RawFiles` (`resolve(sha256, size_bytes)`, `materialise(contracts,
+  workspace)`), the raw-file facade over the verified cache and one explicitly selected
+  transport, and `RawTransportFactory`, with `registry()` (the public registry, through
+  `transports.registry`) and `mirror()` (the private raw mirror, through the lakehouse's
+  `raw.cli.open_registry_mirror` with the `raw-mirror-read` role, legacy `AWS_*` credentials
+  refused). No default transport; the selected one is built only on a miss under `canonical`,
+  at most once per call, never under `offline`.
+- Added: `materialise` runs `contracts.raw.resolve_raw_contracts` over a cache-backed adapter, so
+  its report is the lab's, with `registry` as the public registry's transport and `r2` as the
+  mirror's; `transports.registry.registry_downloads` of the report counts the registry's
+  downloads. Every result carries `RetrievalMetadata` (transport `cache`, `registry` or
+  `mirror`).
+- Added: before any request, every file's URL is checked again with `RegistryLocation.from_url`
+  (stricter than `contracts.raw`; refused, never normalised), the batch is checked and existing
+  workspace files verified, and the objects to fetch are checked against the cache's raw limit
+  and total budget. Every object is verified into the cache before anything is published, so
+  the first failure leaves the workspace unchanged.
+- Added: the Scenario J acceptance test (`tests/acceptance/test_scenario_j.py`), on a synthetic
+  research project, and A2's frozen Medium-Blog materialisations run through `materialise`.
+- Differs from data-platform-lab: the lab's resolver calls its mirror factory on each miss
+  (its command memoises the factory) and copies each file into the workspace as soon as it is
+  resolved; here the transport is built once per call and nothing is published until the
+  whole batch is verified in the cache. The lab's command reads raw objects from the mirror or
+  the cache only; the facade can also read the files of contracts from the public registry.
+
 <!-- A6 partitions -->
 
 <!-- A7 placements, targets and router: placements, targets, router -->

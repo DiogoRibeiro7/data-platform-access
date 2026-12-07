@@ -319,7 +319,70 @@ jobs:
 
           # A4 client: the pandas and polars extras.
 
-          # A5 raw facade: no extra.
+          # A5 raw facade: no extra. A raw-file contract materialised offline from a fresh
+          # cache: a miss with nothing written, then a cache hit once its file is stored.
+          def check_raw_files():
+              import hashlib
+              import io
+              import json
+              import tempfile
+              from pathlib import Path
+
+              from data_platform_access.cache import Cache, CacheConfig, EntryKind
+              from data_platform_access.errors import NotInCache
+              from data_platform_access.raw import RawFiles, RawTransportFactory
+              from data_platform_access.transports.registry import registry_downloads
+
+              commit = "0" * 40
+              payload = b"year,value\n2024,1.5\n"
+              digest = hashlib.sha256(payload).hexdigest()
+              contract = {
+                  "schema_version": 1,
+                  "dataset": "example",
+                  "layer": "canonical",
+                  "repository": "DiogoRibeiro7/data",
+                  "commit": commit,
+                  "record": "datasets/example/metadata.yaml",
+                  "target": "data",
+                  "files": [
+                      {
+                          "path": "values.csv",
+                          "url": "https://raw.githubusercontent.com/DiogoRibeiro7/data/"
+                          + commit + "/datasets/example/raw/values.csv",
+                          "sha256": digest,
+                          "bytes": len(payload),
+                      }
+                  ],
+              }
+              with tempfile.TemporaryDirectory() as directory:
+                  root = Path(directory)
+                  path = root / "source.json"
+                  path.write_text(json.dumps(contract), encoding="utf-8")
+                  workspace = root / "workspace"
+                  workspace.mkdir()
+                  settings = {"DATA_PLATFORM_CACHE_DIR": str(root / "cache")}
+                  cache = Cache(CacheConfig.from_env(settings))
+                  # The registry is selected, but offline never builds a transport.
+                  registry = RawTransportFactory.registry()
+                  files = RawFiles(cache, transport=registry, policy="offline")
+                  try:
+                      files.materialise([path], workspace)
+                  except NotInCache:
+                      pass
+                  else:
+                      raise AssertionError("an offline miss materialised a file")
+                  assert not any(workspace.iterdir())
+                  cache.store(EntryKind.RAW, digest, len(payload), io.BytesIO(payload))
+                  result = files.materialise([path], workspace)
+                  report = result.value
+                  assert report["cache_hits"] == 1, report
+                  assert registry_downloads(report) == 0, report
+                  (record,) = result.records
+                  assert record.transport == "cache" and record.from_cache and record.verified
+                  assert (workspace / "data" / "values.csv").read_bytes() == payload
+
+
+          check_raw_files()
 
           # A6 partitions: no extra.
 
