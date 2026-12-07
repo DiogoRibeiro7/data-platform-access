@@ -198,6 +198,40 @@ jobs:
           assert not absent & installed, sorted(absent & installed)
 
           # A1 cache, policy, result and errors: no extra.
+          # The policies, and an offline miss, a store and an offline hit in a fresh cache.
+          def check_cache_and_policies():
+              import hashlib
+              import io
+              import tempfile
+              from pathlib import Path
+
+              from data_platform_access.cache import Cache, CacheConfig, EntryKind
+              from data_platform_access.errors import NotInCache
+              from data_platform_access.policy import SUPPORTED_POLICIES, Policy
+              from data_platform_access.result import SCHEMA_VERSION
+
+              policies = ["offline", "canonical", "local", "preferred", "remote", "hybrid"]
+              assert [policy.value for policy in Policy] == policies
+              assert SUPPORTED_POLICIES == {Policy.OFFLINE, Policy.CANONICAL}
+              assert SCHEMA_VERSION == 1
+              with tempfile.TemporaryDirectory() as directory:
+                  cache = Cache(CacheConfig.from_env({"DATA_PLATFORM_CACHE_DIR": directory}))
+                  payload = b"year,value\n2024,1.5\n"
+                  digest = hashlib.sha256(payload).hexdigest()
+                  try:
+                      cache.resolve(EntryKind.RAW, digest, len(payload), policy="offline")
+                  except NotInCache:
+                      pass
+                  else:
+                      raise AssertionError("an offline miss returned an entry")
+                  stored = cache.store(EntryKind.RAW, digest, len(payload), io.BytesIO(payload))
+                  assert stored == Path(directory).resolve() / "raw" / "sha256" / digest
+                  hit = cache.resolve(EntryKind.RAW, digest, len(payload), policy="offline")
+                  assert hit.from_cache and hit.path == stored
+                  assert cache.verify().ok and cache.usage().entries == 1
+
+
+          check_cache_and_policies()
 
           # A2 registry transport: no extra.
 

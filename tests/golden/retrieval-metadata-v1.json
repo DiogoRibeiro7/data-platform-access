@@ -1,0 +1,44 @@
+[
+  {
+    "schema_version": 1,
+    "dataset_id": "example-source.example_table",
+    "catalog_sha256": "10d1596a8204fd2e23b1563e54a696e32eb5b317cfbe95d9d603d1d628ec010f",
+    "artifact_sha256": "0dd6adae9783bcb3ff7d598d642283f32751c06d5d3b2bedd48574220019b711",
+    "size_bytes": 37,
+    "policy": "offline",
+    "provider_id": "local",
+    "role": "canonical",
+    "transport": "cache",
+    "from_cache": true,
+    "verified": true,
+    "least_privilege": null
+  },
+  {
+    "schema_version": 1,
+    "dataset_id": "example-source.example_table",
+    "catalog_sha256": "10d1596a8204fd2e23b1563e54a696e32eb5b317cfbe95d9d603d1d628ec010f",
+    "artifact_sha256": "0dd6adae9783bcb3ff7d598d642283f32751c06d5d3b2bedd48574220019b711",
+    "size_bytes": 37,
+    "policy": "canonical",
+    "provider_id": "example-provider",
+    "role": "canonical",
+    "transport": "archive",
+    "from_cache": false,
+    "verified": true,
+    "least_privilege": true
+  },
+  {
+    "schema_version": 1,
+    "dataset_id": null,
+    "catalog_sha256": null,
+    "artifact_sha256": "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07",
+    "size_bytes": 29,
+    "policy": "canonical",
+    "provider_id": "example-registry",
+    "role": "canonical",
+    "transport": "registry",
+    "from_cache": false,
+    "verified": true,
+    "least_privilege": null
+  }
+]
