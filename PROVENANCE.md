@@ -323,3 +323,31 @@ Tests:
 | `README.md` | - | A7 lines: the A7 subsection; outside it, the introduction's list of what has arrived |
 | `CHANGELOG.md` | - | A7 entries under `[Unreleased]` |
 | `.github/workflows/ci.yml` | - | A7 section of the import check: from the installed wheel, a placement catalogue encoded, read back and refused with a host as provider, the policies and reader installed, and an offline client with a target over an empty cache (`NotInCache`, `describe` refused, `hybrid` refused) |
+
+## A11: project layout
+
+New code. `ProjectLayout` and `RawFiles.materialise`'s `layout` argument place every file of a
+batch in one research project's layout instead of at each contract's own `target`, so that a
+project can read a shared contract whose target names the project that wrote it (Scenario J,
+run J1, read one). The rule follows the behaviour that Medium-Blog's `project_contracts`
+documents in its docstring and comments: each contract keeps its identity (dataset, pins,
+registry paths), each destination becomes `<project>/data/<dataset>/<path below
+datasets/<dataset>>`, or `<project>/data/<file name>` for a project with a flat layout, and a
+local alias is refused, as it needs its own reviewed mapping. That function was read, not run,
+and none of Medium-Blog's code, comments or docstrings is copied: its licence, the Apache
+License 2.0, is not this repository's (see [A2](#a2-registry-transport)). The rule is
+implemented here from that description. Medium-Blog's own lists of projects and of flat-layout
+projects are not reproduced: the caller names the project and whether its layout is flat.
+
+- Medium-Blog commit: `dc26725a5b1167b019651713995844d3d7c49916` (`main`, "Merge pull request
+  #940 from DiogoRibeiro7/cleanup/remove-latex-build-intermediates", 2026-12-07), the commit
+  Scenario J ran.
+- Paths in the second column are Medium-Blog's (`MB:`).
+
+| File here | Original path | Treatment |
+|---|---|---|
+| `src/data_platform_access/raw.py` | `MB:scripts/research_data.py` (`project_contracts`, lines 76-97) | A11 lines, new; behaviour matches Medium-Blog's `project_contracts` at `dc26725`; no code copied (another licence, see A2). `ProjectLayout`, `_PROJECT`, `_escapes`, `_rebase`, `materialise`'s `layout` argument, and a paragraph of the module's and of `materialise`'s docstrings. The same: identities kept, the two layouts, and a local alias (a destination that does not end with the file's registry path below its dataset) refused. Differs: the project and `flat` are arguments; a project that is not one path segment that POSIX and Windows both keep as given (the segment rules of `contracts.raw`'s `_relative`: no trailing `.` or space, no control character or `\:*?"<>|`, no Windows device name; and only ASCII letters, digits, `-`, `_` and `.`), a destination that would leave the workspace, and two files at one destination, compared without case, with different pins or spellings are refused before anything is requested or written, each naming the contract and the file by position (Medium-Blog leaves the last to `resolve_raw_contracts`, whose error names neither); the errors are A1's `ResolutionError`. The rebased contracts then run through `resolve_raw_contracts` and A5's adapter unchanged, so every A5 rule holds |
+| `tests/test_raw.py` | - | A11 lines, new; sockets blocked. A layout moves every destination and nothing else (the report differs from the default run's only in `path` and `transport`, the same pins and datasets in the metadata, nothing downloaded twice); a flat layout; each refusal: a local alias (moved, renamed, another case, another folder), a destination that would leave the workspace (a parent, absolute, drive, climbing or backslashed project let through the project check) with nothing requested, cached or written in or beside the workspace, a project that is not one path segment that POSIX and Windows both keep as given (other characters, a trailing dot or space, a Windows device name with or without an extension; never repeated), the arguments' types, and two pins at one destination (in one contract, across two, without case, the same pin in another case, one dataset at two commits without `flat`); a verified workspace file reused and another failing closed; only verified files published |
+| `tests/acceptance/test_scenario_j.py` | - | A11 lines: step 7 (a project's own contract and a shared one, whose target names another project, placed in the project's layout: destinations, pins, report counts, requests, and the run at the contracts' own targets from the same cache; the first project's contracts, which rename their files, refused) and step 8 (`offline` after a canonical run, from the workspace and from the cache, with and without a transport selected, nothing built). The `project` fixture's loop moves unchanged into `_project`, which step 7's fixture uses too. The golden file is unchanged |
+| `README.md` | - | A11 lines, in the A5 subsection: the module row (`layout`, `ProjectLayout`), the "Project layout" paragraph and its example, and a sentence of the Scenario J paragraph |
+| `CHANGELOG.md` | - | A11 entry under `[Unreleased]` |

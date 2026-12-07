@@ -15,6 +15,11 @@ wrong-length file fails the run with nothing cached or published and nothing ret
 elsewhere; and every URL the registry transport refuses (A2's ``STRICTER`` list) is refused
 before any request, whatever the transport.
 
+Then a project layout (A11): a project reads its own contract and a shared one, whose target
+names another project, with every file placed in its own layout. Only the destinations move;
+``offline`` afterwards reuses the workspace or the cache, with no transport built. The first
+synthetic project's contracts give files local names, which a layout refuses.
+
 Last, the materialisations A2 froze from the Medium-Blog research repository's transport (which
 files a project downloads from the registry, for workspaces and caches in several states) are
 run through ``RawFiles.materialise``, which downloads the same files.
@@ -27,6 +32,7 @@ import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 import pytest
@@ -46,7 +52,7 @@ from test_medium_blog_compatibility_registry import (
 from data_platform_access.cache import Cache, CacheConfig, EntryKind
 from data_platform_access.errors import NotInCache, ResolutionError, VerificationFailed
 from data_platform_access.policy import Policy
-from data_platform_access.raw import RawFiles, RawTransportFactory
+from data_platform_access.raw import ProjectLayout, RawFiles, RawTransportFactory
 from data_platform_access.result import Retrieved
 from data_platform_access.transports.registry import registry_downloads
 
@@ -139,13 +145,19 @@ class Project:
 
 @pytest.fixture
 def project(tmp_path: Path) -> Project:
-    root = tmp_path / "example-research"
+    return _project(tmp_path / "example-research", CONTRACTS)
+
+
+def _project(
+    root: Path, specs: tuple[tuple[str, str, str, tuple[tuple[str, str, bytes], ...]], ...]
+) -> Project:
+    """A synthetic project whose contracts are ``specs``, in the shape of ``CONTRACTS``."""
     (root / "data_sources").mkdir(parents=True)
     contracts = []
     served: dict[str, bytes] = {}
     order: list[str] = []
     seen: set[bytes] = set()
-    for name, dataset, target, files in CONTRACTS:
+    for name, dataset, target, files in specs:
         entries = []
         for registry_path, local_path, payload in files:
             url = _url(COMMIT, dataset, registry_path)
@@ -374,6 +386,163 @@ def test_step_6_a_url_registry_location_refuses_is_refused_before_any_request(
     assert STRICT_COMMIT[1:] not in message and "a.csv" not in message
     assert opener.requests == [] and built.registry == [] and built.mirror == []
     assert _files(workspace) == {}
+
+
+# Step 7: a shared contract, placed in the project that reads it ---------------------------------
+
+STUDY = "example-debt-study"
+"""The project that reads both contracts, and whose layout every file is placed in."""
+DEBT = b"region,year,debt\nnorth,2024,61.5\nsouth,2024,98.2\n"
+OUTPUT = b"region,year,output\nnorth,2024,1.9\nsouth,2024,0.7\n"
+SHARED: tuple[tuple[str, str, str, tuple[tuple[str, str, bytes], ...]], ...] = (
+    # Each file's local path is its registry path below its dataset, as a layout requires.
+    (
+        "debt.json",
+        "example-debt",
+        f"{STUDY}/data/example-debt",
+        (
+            ("raw/debt.csv", "raw/debt.csv", DEBT),
+            ("reference/regions.csv", "reference/regions.csv", REGIONS),
+        ),
+    ),
+    # Shared: written by another project, whose name its target holds.
+    (
+        "output.json",
+        "example-output",
+        "example-wealth-study/data/example-output",
+        (
+            ("raw/output.csv", "raw/output.csv", OUTPUT),
+            # The same bytes as the other contract's regions, at another registry path.
+            ("reference/regions.csv", "reference/regions.csv", REGIONS),
+            ("notes/données vides.txt", "notes/données vides.txt", NOTES),
+        ),
+    ),
+)
+PLACED = [
+    f"{STUDY}/data/example-debt/raw/debt.csv",
+    f"{STUDY}/data/example-debt/reference/regions.csv",
+    f"{STUDY}/data/example-output/raw/output.csv",
+    f"{STUDY}/data/example-output/reference/regions.csv",
+    f"{STUDY}/data/example-output/notes/données vides.txt",
+]
+"""Every destination in the study's layout, in the report's order."""
+
+
+@pytest.fixture
+def shared(tmp_path: Path) -> Project:
+    return _project(tmp_path / STUDY, SHARED)
+
+
+def _paths(report: dict[str, object]) -> list[str]:
+    contracts: list[dict[str, Any]] = report["contracts"]  # type: ignore[assignment]
+    return [item["path"] for contract in contracts for item in contract["files"]]
+
+
+def _pinned(report: dict[str, object]) -> list[dict[str, object]]:
+    """Each contract's identity and its files' pins and registry paths: all but destinations."""
+    contracts: list[dict[str, Any]] = report["contracts"]  # type: ignore[assignment]
+    return [
+        {
+            **contract,
+            "files": [
+                {key: value for key, value in item.items() if key not in ("path", "transport")}
+                for item in contract["files"]
+            ],
+        }
+        for contract in contracts
+    ]
+
+
+def test_step_7_a_shared_contract_is_placed_in_the_project_that_reads_it(
+    shared: Project, built: Built
+) -> None:
+    cache = _cache(shared.root)
+    opener = FakeOpener(shared.served)
+    files = RawFiles(cache, transport=_registry(opener))
+    workspace = shared.workspace()
+    result = files.materialise(shared.contracts, workspace, layout=ProjectLayout(STUDY))
+    report = result.value
+    assert _counts(report) == {
+        "unique_destinations": 5,
+        "workspace_reused": 0,
+        "cache_hits": 1,
+        "r2_downloads": 0,
+    }
+    assert [request["url"] for request in opener.requests] == shared.order
+    assert registry_downloads(report) == len(opener.requests) == 4 and len(built.registry) == 1
+    # Every file is in the study's layout, and nothing at the shared contract's own target.
+    assert _paths(report) == PLACED
+    payloads = [payload for _, _, _, entries in SHARED for _, _, payload in entries]
+    assert _files(workspace) == dict(zip(PLACED, payloads, strict=True))
+    # At the contracts' own targets, from the same cache: nothing is downloaded twice, and only
+    # the shared contract's destinations differ. The pins and registry paths are the same.
+    built.registry.clear()
+    own = files.materialise(shared.contracts, shared.workspace())
+    assert own.value["cache_hits"] == 5 and len(opener.requests) == 4 and built.registry == []
+    assert _paths(own.value)[:2] == PLACED[:2]
+    assert [path.split("/", 1)[0] for path in _paths(own.value)[2:]] == ["example-wealth-study"] * 3
+    assert _pinned(report) == _pinned(own.value)
+    assert [
+        (item.dataset_id, item.artifact_sha256, item.size_bytes) for item in result.records
+    ] == [(item.dataset_id, item.artifact_sha256, item.size_bytes) for item in own.records]
+
+
+def test_step_7_contracts_that_rename_their_files_are_refused_by_a_layout(
+    project: Project, built: Built
+) -> None:
+    """The first project's contracts name files by local aliases (``raw/population.csv`` as
+    ``population.csv``): they need a reviewed mapping, which a layout does not guess."""
+    opener = FakeOpener(project.served)
+    workspace = project.workspace()
+    with pytest.raises(ResolutionError, match="is a local alias") as raised:
+        RawFiles(_cache(project.root), transport=_registry(opener)).materialise(
+            project.contracts, workspace, layout=ProjectLayout(STUDY)
+        )
+    assert str(raised.value).startswith("Raw contract 1 ('population.json'), file 1: ")
+    assert opener.requests == [] and built.registry == [] and _files(workspace) == {}
+
+
+# Step 8: offline after a canonical run, in the layout -------------------------------------------
+
+
+@pytest.mark.parametrize("selected", [True, False], ids=["registry selected", "none selected"])
+def test_step_8_offline_reuses_the_workspace_or_the_cache_with_no_transport_built(
+    shared: Project, built: Built, selected: bool, _offline: NetworkGuard
+) -> None:
+    cache = _cache(shared.root)
+    layout = ProjectLayout(STUDY)
+    first = shared.workspace()
+    canonical = RawFiles(cache, transport=_registry(FakeOpener(shared.served)))
+    canonical.materialise(shared.contracts, first, layout=layout)
+    built.registry.clear()
+    opener = FakeOpener(shared.served)
+    files = RawFiles(cache, transport=_registry(opener) if selected else None, policy="offline")
+    # The same workspace: every file is verified where it is and reused.
+    reused = files.materialise(shared.contracts, first, layout=layout)
+    assert _counts(reused.value) == {
+        "unique_destinations": 5,
+        "workspace_reused": 5,
+        "cache_hits": 0,
+        "r2_downloads": 0,
+    }
+    assert all(
+        record.policy is Policy.OFFLINE and record.provider_id == "workspace"
+        for record in reused.records
+    )
+    # A fresh workspace: every file comes from the cache.
+    fresh = shared.workspace()
+    cached = files.materialise(shared.contracts, fresh, layout=layout)
+    assert _counts(cached.value) == {
+        "unique_destinations": 5,
+        "workspace_reused": 0,
+        "cache_hits": 5,
+        "r2_downloads": 0,
+    }
+    assert all(record.from_cache and record.provider_id == "local" for record in cached.records)
+    assert _paths(reused.value) == _paths(cached.value) == PLACED
+    assert _files(first) == _files(fresh)
+    assert opener.requests == [] and built.registry == [] and built.mirror == []
+    assert _offline.blocked == []
 
 
 # The results, frozen ------------------------------------------------------------------------------
