@@ -317,7 +317,53 @@ jobs:
 
           check_contracts()
 
-          # A4 client: the pandas and polars extras.
+          # A4 client: the pandas and polars extras. Filters and a projection over Parquet bytes,
+          # each output with and without its extra, and an offline client over an empty cache:
+          # nothing listed, and a load NotInCache with no archive store constructed.
+          def check_client_and_outputs():
+              import io
+              import tempfile
+
+              import pyarrow
+              import pyarrow.parquet
+              from dataexcept import DependencyError
+
+              from data_platform_access import outputs
+              from data_platform_access.client import DataClient
+              from data_platform_access.errors import NotInCache
+              from data_platform_access.policy import Policy
+
+              table = pyarrow.table({"year": [2024, 2025], "value": [1.5, None]})
+              sink = io.BytesIO()
+              pyarrow.parquet.write_table(table, sink)
+              selected = outputs.read_table(sink.getvalue(), ["value"], [("year", ">=", 2025)])
+              assert selected.column_names == ["value"] and selected.num_rows == 1
+              assert outputs.convert(table, "records")[0] == {"year": 2024, "value": 1.5}
+              for output in ("pandas", "polars"):
+                  if extra == output:
+                      outputs.require(output)
+                      assert len(outputs.convert(table, output)) == 2
+                      continue
+                  try:
+                      outputs.require(output)
+                  except DependencyError as error:
+                      assert f"data-platform-access[{output}]" in str(error), str(error)
+                  else:
+                      raise AssertionError(f"the {output} output ran without its extra")
+              with tempfile.TemporaryDirectory() as directory:
+                  settings = {"DATA_PLATFORM_CACHE_DIR": directory, "DATA_PLATFORM_POLICY": "offline"}
+                  client = DataClient.from_env(settings)
+                  assert client.policy is Policy.OFFLINE and client.archive is None
+                  assert client.list() == () and client.versions("example.observations") == ()
+                  try:
+                      client.load("example.observations", version="0" * 64)
+                  except NotInCache:
+                      pass
+                  else:
+                      raise AssertionError("an offline miss returned a table")
+
+
+          check_client_and_outputs()
 
           # A5 raw facade: no extra. A raw-file contract materialised offline from a fresh
           # cache: a miss with nothing written, then a cache hit once its file is stored.

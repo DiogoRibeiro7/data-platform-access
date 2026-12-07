@@ -75,6 +75,39 @@ and removes the markers.
 
 <!-- A4 client: client, outputs -->
 
+- Added: `client` - `DataClient` (`from_env`, `list`, `search`, `versions`, `describe`, `load`,
+  `stream`, `resolve_contract`, and `cache`, `raw`, `archive`, `policy`,
+  `require_least_privilege`), `ArchiveLocation` (`local(directory)` or `r2(...)`, the one
+  curated archive) and `DatasetVersion`. Discovery goes through the lakehouse's `DataCatalog`
+  over the verified cache; there is no "latest", and `load` needs the catalogue's full SHA-256.
+  `offline` never constructs an archive store; `canonical` reads the cache, then the one archive,
+  opened only when needed, at most once per call; other policies raise `PolicyNotSupported`.
+- Added: the R2 archive is read through connectors' `curated-read` role; each archive read
+  records `least_privilege`, and `require_least_privilege` (or
+  `DATA_PLATFORM_REQUIRE_LEAST_PRIVILEGE=1`) refuses the publisher pair before any request.
+  Legacy `DPL_S3_*` and `AWS_*` settings are never used. `from_env` also reads
+  `DATA_PLATFORM_POLICY`, `DATA_PLATFORM_ARCHIVE` and `DATA_PLATFORM_ARCHIVE_ROOT`.
+- Added: `outputs` - the outputs `arrow`, `batches`, `records`, `path`, `pandas` and `polars`
+  (the last two through their extras, with a `DependencyError` naming the extra), filters
+  compiled to `pyarrow.compute` expressions (no SQL) and column projection.
+- Added: every table's size is checked against the cache's limit and budget, and its columns
+  against the catalogue, before it is fetched; an article contract's tables together, after each
+  Parquet pin is compared with its catalogue. Every result carries `RetrievalMetadata`
+  (transport `cache` or `archive`).
+- Added: the Scenario A acceptance test (`tests/acceptance/test_scenario_a.py`), on a v2
+  archive built by the lakehouse's own code, locally and through `S3BlobStore` against an
+  in-memory S3 client, with the metadata frozen in `tests/golden/scenario-a-v1.json`; the
+  lab's generic-archive article test, which A3 left for this pull request.
+- Changed: `data-platform-lakehouse` is pinned to commit
+  `73645f40c92f6ac052813acc1686a0168b28322c` (its generic v2 archive); DuckDB is a development
+  dependency, for the tests that build an archive.
+- Differs from data-platform-lab: the lab's `research-data` command lists and loads through
+  `DataCatalog` with the archive as its store; here the client verifies each catalogue into the
+  cache itself (with the cache's limits) and gives `DataCatalog` the cache alone. The lab parses
+  a catalogue before caching it; here a catalogue is cached once its SHA-256 is verified, and
+  a catalogue the lakehouse cannot parse fails discovery and stays in the cache until
+  `invalidate`.
+
 <!-- A5 raw facade -->
 
 - Added: `raw` - `RawFiles` (`resolve(sha256, size_bytes)`, `materialise(contracts,

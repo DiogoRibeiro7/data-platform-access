@@ -1,0 +1,138 @@
+[
+  {
+    "step": "step 2: example.counts, canonical, empty cache",
+    "metadata": {
+      "schema_version": 1,
+      "dataset_id": "example.counts",
+      "catalog_sha256": "<catalogue>",
+      "artifact_sha256": "<example.counts parquet>",
+      "size_bytes": "<example.counts size>",
+      "policy": "canonical",
+      "provider_id": "local",
+      "role": "canonical",
+      "transport": "archive",
+      "from_cache": false,
+      "verified": true,
+      "least_privilege": null
+    }
+  },
+  {
+    "step": "step 2: example.observations, canonical, empty cache",
+    "metadata": {
+      "schema_version": 1,
+      "dataset_id": "example.observations",
+      "catalog_sha256": "<catalogue>",
+      "artifact_sha256": "<example.observations parquet>",
+      "size_bytes": "<example.observations size>",
+      "policy": "canonical",
+      "provider_id": "local",
+      "role": "canonical",
+      "transport": "archive",
+      "from_cache": false,
+      "verified": true,
+      "least_privilege": null
+    }
+  },
+  {
+    "step": "step 3: example.counts, canonical, cached",
+    "metadata": {
+      "schema_version": 1,
+      "dataset_id": "example.counts",
+      "catalog_sha256": "<catalogue>",
+      "artifact_sha256": "<example.counts parquet>",
+      "size_bytes": "<example.counts size>",
+      "policy": "canonical",
+      "provider_id": "local",
+      "role": "canonical",
+      "transport": "cache",
+      "from_cache": true,
+      "verified": true,
+      "least_privilege": null
+    }
+  },
+  {
+    "step": "step 3: example.observations, canonical, cached",
+    "metadata": {
+      "schema_version": 1,
+      "dataset_id": "example.observations",
+      "catalog_sha256": "<catalogue>",
+      "artifact_sha256": "<example.observations parquet>",
+      "size_bytes": "<example.observations size>",
+      "policy": "canonical",
+      "provider_id": "local",
+      "role": "canonical",
+      "transport": "cache",
+      "from_cache": true,
+      "verified": true,
+      "least_privilege": null
+    }
+  },
+  {
+    "step": "step 4: example.counts, offline",
+    "metadata": {
+      "schema_version": 1,
+      "dataset_id": "example.counts",
+      "catalog_sha256": "<catalogue>",
+      "artifact_sha256": "<example.counts parquet>",
+      "size_bytes": "<example.counts size>",
+      "policy": "offline",
+      "provider_id": "local",
+      "role": "canonical",
+      "transport": "cache",
+      "from_cache": true,
+      "verified": true,
+      "least_privilege": null
+    }
+  },
+  {
+    "step": "step 4: example.observations, offline",
+    "metadata": {
+      "schema_version": 1,
+      "dataset_id": "example.observations",
+      "catalog_sha256": "<catalogue>",
+      "artifact_sha256": "<example.observations parquet>",
+      "size_bytes": "<example.observations size>",
+      "policy": "offline",
+      "provider_id": "local",
+      "role": "canonical",
+      "transport": "cache",
+      "from_cache": true,
+      "verified": true,
+      "least_privilege": null
+    }
+  },
+  {
+    "step": "r2, read-only pair: example.observations, canonical, empty cache",
+    "metadata": {
+      "schema_version": 1,
+      "dataset_id": "example.observations",
+      "catalog_sha256": "<catalogue>",
+      "artifact_sha256": "<example.observations parquet>",
+      "size_bytes": "<example.observations size>",
+      "policy": "canonical",
+      "provider_id": "cloudflare-r2",
+      "role": "canonical",
+      "transport": "archive",
+      "from_cache": false,
+      "verified": true,
+      "least_privilege": true
+    }
+  },
+  {
+    "step": "r2, publisher pair: example.observations, canonical, empty cache",
+    "metadata": {
+      "schema_version": 1,
+      "dataset_id": "example.observations",
+      "catalog_sha256": "<catalogue>",
+      "artifact_sha256": "<example.observations parquet>",
+      "size_bytes": "<example.observations size>",
+      "policy": "canonical",
+      "provider_id": "cloudflare-r2",
+      "role": "canonical",
+      "transport": "archive",
+      "from_cache": false,
+      "verified": true,
+      "least_privilege": false
+    }
+  }
+]
