@@ -417,7 +417,7 @@ Tests:
 | `tests/integration/__init__.py`, `tests/integration/conftest.py` | - | new: the integration tests' package, and the `mysql_service` marker |
 | `tests/integration/test_mysql_service.py` | - | new; skipped unless `DATA_PLATFORM_ACCESS_MYSQL_SERVICE=1`. Both example tables published to a real MySQL server with connectors' writer path, the reader refused a write by the server, and each read under `remote` through `tidb:reader`, verified; the network guard allows the service's address only |
 | `tests/test_dependency_boundary.py` | - | A8 lines: the comment in `OPTIONAL_IMPORTS` (no import of its own) |
-| `README.md` | - | A8 lines: the A8 subsection, and the `mysql` row of the extras table |
+| `README.md` | - | A8 lines: the A8 subsection; outside it, the `mysql` row of the extras table, the sentence after that table (the four extras), and the introduction's list of what has arrived (A8, and A10a, merged before it) |
 | `CHANGELOG.md` | - | A8 entries under `[Unreleased]`, after A7b's |
 | `.github/workflows/ci.yml` | - | A8 section of the import check: from the installed wheel without the extra, the reader registered, no driver imported or installed, the writer role refused, a reader target refused naming the `mysql` extra, and a bad limit refused before anything is read |
 | `.github/workflows/relational-integration.yml` | - | new: the `mysql:8.4` service container job (a writer identity, a `SELECT`-only reader identity, TLS off for the loopback host through connectors' flags, throwaway passwords, no secret, `pull_request` and `push` only) that runs `tests/integration` |

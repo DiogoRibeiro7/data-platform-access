@@ -24,8 +24,9 @@ Parts of the code are being extracted from
 one pull request per area ([below](#modules)); [PROVENANCE.md](PROVENANCE.md) lists the source
 commit, the original path of every file and what changed. The cache, the policies, results
 and errors (A1), the registry transport (A2), the contracts (A3), the client (A4), the
-raw-file facade (A5), partitioned tables (A6), placements, targets and the router (A7) and
-content hashes for serving copies (A7b) are here; the subsections still marked "Planned" have
+raw-file facade (A5), partitioned tables (A6), placements, targets and the router (A7),
+content hashes for serving copies (A7b), and verified reads of serving copies in TiDB and MySQL
+(A8) and in DuckDB and MotherDuck (A10a) are here; the subsections still marked "Planned" have
 not arrived. Its design and the migration it
 belongs to are described in the
 [data-platform-lab architecture records](https://github.com/DiogoRibeiro7/data-platform-lab/tree/main/docs/architecture),
@@ -69,8 +70,11 @@ as this package, which
 | `mysql` | `pymysql` >=1.1,<2.0 (locked at 1.2.4), the driver of connectors' `mysql` extra | reading serving copies in TiDB or MySQL (A8, `relational`) |
 | `duckdb` | `duckdb` >=2.0.1,<3.0 (what connectors' `duckdb` extra installs) | reading analytical serving copies, in a local DuckDB file or MotherDuck (A10a) |
 
-Both extras are declared now so that the pull requests below add modules without changing the
-dependencies. Each module's extra is listed with its module.
+There are four extras. `pandas` and `polars`, declared with the first modules, return results
+as data frames. `mysql` (A8) and `duckdb` (A10a) install the drivers of serving copies, with the
+constraints of connectors' extras of the same names; access never imports a driver itself, as
+connectors import it when a reader first opens a copy. Each module's extra is listed with its
+module.
 
 ## Modules
 
