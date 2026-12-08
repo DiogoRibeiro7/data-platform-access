@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "data-platform-access"
-version = "0.1.0"
+version = "0.2.0"
 description = "The data access SDK of the data platform: discovery, verified retrieval of pinned versions and a verified offline cache."
 authors = []
 readme = "README.md"

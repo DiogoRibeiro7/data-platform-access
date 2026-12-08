@@ -10,9 +10,10 @@ commit of that repository, whose full history stays there unmodified.
   from DiogoRibeiro7/refactor/parquet-row-reader", 2026-12-07)
 - Licence: MIT, with the source repository's copyright notice ([LICENSE](LICENSE))
 - Depends on: `data-platform-core` `v0.2.0` and `data-platform-connectors` `v0.2.0` (with its
-  `s3` extra; `v0.1.0` until 0.1.0), which requires the same core tag. `data-platform-lakehouse`
-  is added by the first pull request that uses it (A3), and pinned by its tag (`v0.1.0` since A6,
-  `v0.2.0` since the pin move below), which requires the same core and connectors tags.
+  `s3` extra; `v0.1.0` in access 0.1.0), which requires the same core tag.
+  `data-platform-lakehouse` is added by the first pull request that uses it (A3), and pinned by
+  its tag (`v0.1.0` since A6, in access 0.1.0; `v0.2.0` since the pin move below, in access
+  0.2.0), which requires the same core and connectors tags.
 - Second source, for A2 only: <https://github.com/DiogoRibeiro7/Medium-Blog> (see
   [A2](#a2-registry-transport)).
 
