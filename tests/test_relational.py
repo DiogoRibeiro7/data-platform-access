@@ -557,14 +557,23 @@ def test_a_ledger_entry_of_another_catalogue_is_refused_before_any_row_is_read(
     # Preferred moves on to the canonical Parquet, never to another entry.
     result = client.relational.select(COUNTS, version=placed.version, policy="preferred")
     assert result.records[0].provider_id == P1 and result.records[0].role == "canonical"
-    # A table that carries no base catalogue (ServingTable.catalog_sha256 None) is checked on
-    # its content hash alone; through the client, ServingTable.of always sets it.
+    # A table that names no base catalogue (ServingTable.catalog_sha256 None) is refused before
+    # anything is read, as every serving reader refuses it: no connection, no statement, not
+    # even the ledger lookup. Through the client, ServingTable.of always sets it.
     source = _mixed()
     assert publish_source(server, source).status == "published"
     mixed = [row[0] for row in server.ledger_rows()].index(source.dataset_id)
     server.set_ledger(mixed, "catalog_sha256", other)
-    expected, (names, rows) = _mixed_read(server, source, catalogue=False)
-    verify_rows(names, rows, expected)
+    server.statements.clear()
+    server.events.clear()
+    connected = len(server.connected)
+    with pytest.raises(VerificationFailed, match="names no base catalogue") as unknown:
+        _mixed_read(server, source, catalogue=False)
+    assert "the ledger's catalogue cannot be checked. Nothing was read." in str(unknown.value)
+    assert unknown.value.locations == (f"location {P2} (serving, mysql/table)",)
+    assert server.statements == [] and server.events == []
+    assert len(server.connected) == connected
+    _never_shown(unknown.value)
     with pytest.raises(VerificationFailed, match=f"records the catalogue {other}"):
         _mixed_read(server, source)
 

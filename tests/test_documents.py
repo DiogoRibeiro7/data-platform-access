@@ -39,7 +39,6 @@ from data_platform_connectors.document.mongodb.store import MongoDocumentStore
 from data_platform_connectors.document.publication import LEDGER, DocumentPlan, publish
 from data_platform_core.config.providers import Capability
 from data_platform_core.tables import SourceTable, canonical_sha256
-from dataexcept import DependencyError
 from support.curated_archive import COUNTS, DATASETS, OBSERVATIONS, Published, build_archive
 from support.document_archive import (
     DATABASE,
@@ -241,10 +240,13 @@ def test_without_pymongo_a_reader_is_refused_naming_the_extra(
     server: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setitem(sys.modules, "pymongo", None)  # as if the extra were not installed
-    with pytest.raises(DependencyError) as raised:
+    # A TargetError, as every serving reader reports a missing driver (A8's PyMySQL, A10a's
+    # DuckDB): the client reports an unusable target, which preferred moves on from.
+    with pytest.raises(TargetError, match=r"needs PyMongo.*its mongodb extra") as raised:
         mongodb_reader(_setting(), MONGODB_SETTINGS, False)
-    assert raised.value.dependency_name == "pymongo"
+    assert type(raised.value) is TargetError
     assert "data-platform-access[mongodb]" in str(raised.value)
+    _hidden(raised.value)
     assert server.calls == []
     # The target is checked first: a wrong one is still named as such.
     with pytest.raises(TargetError):
@@ -283,18 +285,17 @@ def test_without_the_extra_the_module_imports_registers_and_names_the_extra() ->
         """
         import sys
         sys.modules["pymongo"] = None  # as if the mongodb extra were not installed
-        from dataexcept import DependencyError
         from data_platform_access.documents import READER, mongodb_reader
-        from data_platform_access.targets import TargetSetting, reader_for
+        from data_platform_access.targets import TargetError, TargetSetting, reader_for
         assert reader_for("mongodb", "documents") is READER
         variable = "DATA_PLATFORM_TARGET_EXAMPLE_DOCS"
         setting = TargetSetting("example-docs", variable, "mongodb", "reader")
         try:
             mongodb_reader(setting, {}, False)
-        except DependencyError as error:
+        except TargetError as error:
             assert "data-platform-access[mongodb]" in str(error), error
         else:
-            raise AssertionError("no DependencyError")
+            raise AssertionError("no TargetError")
         """
     )
     assert result.returncode == 0, result.stderr
@@ -438,8 +439,8 @@ def _client_enforced(source: Source) -> None:
 
 Change = Callable[[Source], None]
 REFUSED: list[tuple[str, Change, str, int]] = [
-    # The ledger entry: refused before the collection is named, let alone read.
-    ("no entry", lambda source: setattr(source, "entry", None), "records no accepted", 1),
+    # The ledger entry: refused before the collection is named, let alone read. (No entry at
+    # all is not resolved: test_no_ledger_entry_for_the_pin_is_not_resolved_and_nothing_else_read.)
     (
         "not a mapping",
         lambda source: setattr(source, "entry", ["_id"]),
@@ -541,6 +542,22 @@ def test_a_source_that_differs_from_its_publication_is_refused_at_the_first_diff
     _hidden(error, typed.plan.collection)
 
 
+def test_no_ledger_entry_for_the_pin_is_not_resolved_and_nothing_else_read(
+    source: Source, typed: Typed
+) -> None:
+    source.entry = None
+    with pytest.raises(ResolutionError, match="records no accepted publication") as raised:
+        read_documents(source, typed.location, typed.table)
+    error, table = raised.value, typed.table
+    assert type(error) is ResolutionError
+    assert str(error).startswith(f"The documents at {typed.location.label} cannot be located")
+    assert f"of {table.dataset_id} at Parquet SHA-256 {table.parquet_sha256}" in str(error)
+    assert "no other entry, collection or version is read; no document was read." in str(error)
+    assert error.locations == (typed.location.label,)
+    assert source.calls == _calls(typed, 1)
+    _hidden(error, typed.plan.collection, LEDGER)
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -579,11 +596,10 @@ def test_a_count_over_the_limit_is_refused_by_policy_before_any_document_is_read
     "change",
     [
         {"keys": ()},
-        {"catalog_sha256": None},
         {"columns": (*TYPED.columns[:-1], ("small", "BLOB"))},
         {"columns": (("_id", "VARCHAR"), *TYPED.columns[1:])},
     ],
-    ids=["no key", "no base", "unmapped type", "reserved name"],
+    ids=["no key", "unmapped type", "reserved name"],
 )
 def test_a_table_without_a_document_form_is_not_resolved_and_nothing_is_read(
     source: Source, typed: Typed, change: dict[str, Any]
@@ -592,6 +608,35 @@ def test_a_table_without_a_document_form_is_not_resolved_and_nothing_is_read(
         read_documents(source, typed.location, replace(typed.table, **change))
     assert raised.value.locations == (typed.location.label,)
     assert source.calls == []
+
+
+@pytest.mark.parametrize("keys", [TYPED.keys, ()], ids=["with its key", "without a key"])
+def test_a_table_that_names_no_base_catalogue_is_refused_before_anything_is_read(
+    server: Server, source: Source, typed: Typed, keys: tuple[str, ...]
+) -> None:
+    # As every serving reader refuses it (A8, A10a): VerificationFailed, not ResolutionError,
+    # before the ledger is asked for anything. Through the client, ServingTable.of always sets it.
+    unknown = replace(typed.table, catalog_sha256=None, keys=keys)
+    with pytest.raises(VerificationFailed) as raised:
+        read_documents(source, typed.location, unknown)
+    error = raised.value
+    assert str(error).startswith(f"The documents at {typed.location.label} do not verify")
+    assert "the table names no base catalogue, so the ledger's catalogue cannot be checked" in (
+        str(error)
+    )
+    assert "nothing was read" in str(error)
+    assert error.locations == (typed.location.label,)
+    assert source.calls == []
+    _hidden(error, typed.plan.collection)
+    # The registered reader over the server: no connection, no ledger query, no call at all.
+    server.calls.clear()
+    reader = mongodb_reader(_setting(), MONGODB_SETTINGS, False)
+    with pytest.raises(VerificationFailed, match="names no base catalogue"):
+        reader.read_rows(_setting(), typed.location, unknown)
+    assert server.calls == []
+    # The same reader connects and asks the ledger first when the table names its catalogue.
+    reader.read_rows(_setting(), typed.location, typed.table)
+    assert [name for name, _, _ in server.calls[:2]] == ["connect", "find_one"]
 
 
 # find: arguments, columns and policies -------------------------------------------------------
@@ -876,15 +921,62 @@ def test_a_store_error_is_not_resolved_and_preferred_moves_on(
     assert result.records[0].provider_id == P1
 
 
+def test_a_ledger_entry_for_another_parquet_pin_is_never_used(
+    tmp_path: Path, placed: Placed
+) -> None:
+    plan = placed.placed.plans[COUNTS]
+    other = f"{COUNTS}@{'f' * 64}"
+    ledger = placed.server.documents(DATABASE, LEDGER)
+    ledger[other] = {**ledger.pop(plan.ledger_id), "_id": other, "parquet_sha256": "f" * 64}
+
+    def only_the_pin_was_asked() -> None:
+        calls = placed.server.calls
+        session = [(name, collection) for name, collection, _ in calls]
+        assert session == [("connect", ""), ("find_one", LEDGER), ("close", "")], session
+        assert plan.ledger_id in calls[1][2] and other not in calls[1][2]
+        assert placed.server.writes() == []
+
+    with pytest.raises(ResolutionError, match="records no accepted publication") as raised:
+        _client(tmp_path / "remote", placed).documents.find(
+            COUNTS, version=placed.version, policy="remote", provider=PROVIDER
+        )
+    assert type(raised.value) is ResolutionError
+    assert raised.value.locations[-1] == f"location {PROVIDER} (serving, mongodb/documents)"
+    _hidden(raised.value, plan.collection, LEDGER)
+    # Only the pin's ledger entry was asked for: no other entry, collection or version.
+    only_the_pin_was_asked()
+    # Preferred moves on to the canonical Parquet, never to the other entry or another version.
+    placed.server.calls.clear()
+    preferred = _client(tmp_path / "preferred", placed, healthy=True)
+    result = preferred.documents.find(COUNTS, version=placed.version, policy="preferred")
+    (record,) = result.records
+    assert (record.provider_id, record.role, record.policy) == (P1, "canonical", "preferred")
+    assert result.value.total == len(plan.documents)
+    only_the_pin_was_asked()
+
+
 def test_without_pymongo_a_read_of_the_serving_copy_names_the_extra(
     tmp_path: Path, placed: Placed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setitem(sys.modules, "pymongo", None)
-    with pytest.raises(DependencyError, match=r"data-platform-access\[mongodb\]"):
-        _client(tmp_path, placed).documents.find(
+    opened = _opened(monkeypatch)
+    # Under remote: the location has no usable target, and the error names the extra.
+    with pytest.raises(ResolutionError, match=r"no usable target.*mongodb extra") as raised:
+        _client(tmp_path / "remote", placed).documents.find(
             OBSERVATIONS, version=placed.version, policy="remote", provider=PROVIDER
         )
-    assert placed.server.calls == []
+    assert "data-platform-access[mongodb]" in str(raised.value)
+    assert raised.value.policy == "remote"
+    assert isinstance(raised.value.__cause__, TargetError)
+    _hidden(raised.value)
+    assert opened == [PROVIDER] and placed.server.calls == []
+    # Under preferred: a failed location, so the canonical Parquet is read instead.
+    preferred = _client(tmp_path / "preferred", placed, healthy=True)
+    result = preferred.documents.find(OBSERVATIONS, version=placed.version, policy="preferred")
+    (record,) = result.records
+    assert (record.provider_id, record.role, record.policy) == (P1, "canonical", "preferred")
+    assert result.value.total == len(placed.placed.plans[OBSERVATIONS].documents)
+    assert opened == [PROVIDER, PROVIDER, P1] and placed.server.calls == []
 
 
 def test_documents_are_read_through_a_data_client(tmp_path: Path, placed: Placed) -> None:

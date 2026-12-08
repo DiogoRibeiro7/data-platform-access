@@ -788,10 +788,11 @@ SHA-256 of that receipt record.
 **Proving a placement catalogue.** `client.verify_placements(version)` reads the placement
 catalogue and its base as `load` does, checks the tables' sizes against the cache's limit and
 budget before any is fetched, then reads each table's canonical Parquet, verified by its SHA-256,
-from the cache or, under `canonical`, from its one canonical location (never a serving copy,
-never another version), computes `content_sha256_of_parquet` over the verified bytes in the base
-entry's declared columns and row count, and compares it with the recorded hash. It runs under
-`offline` (the cache alone) or `canonical`, and refuses every other policy with
+from the cache or, under `canonical` or `local`, from its one canonical location (never a serving
+copy, never another version), computes `content_sha256_of_parquet` over the verified bytes in the
+base entry's declared columns and row count, and compares it with the recorded hash. It runs
+under `offline` (the cache alone), `canonical` or `local` (which reads exactly as `canonical`;
+its records name `local`, since A12), and refuses every other policy with
 `PolicyNotSupported`; a version the cache holds as a v1, v2 or v3 catalogue is refused, and a
 version that is not a placement catalogue is never replaced by its base. The first mismatch is
 `VerificationFailed`, naming the table, the recorded and found hashes and how many tables verified
@@ -803,8 +804,8 @@ Parquet.
 
 **Reading a serving copy as rows.** When `load` or `stream` reaches, through the router, a
 serving location whose receipt verified `content_sha256`, the table is not fetched into the
-cache. Under `preferred` and `remote` only (`offline` reads the cache and `canonical` the
-canonical Parquet, so neither ever reaches a serving copy), the client checks the policy, the
+cache. Under `preferred` and `remote` only (`offline` reads the cache, and `canonical` and `local`
+the canonical Parquet, so none ever reaches a serving copy), the client checks the policy, the
 table's declared Parquet size against the cache's limit for a Parquet entry and its row count
 against `MAX_SERVING_ROWS`, all before the location's target is opened; then `Targets.open`
 builds the reader registered for the location's engine and format, which must be a `RowReader`
@@ -880,6 +881,24 @@ register_reader(ReaderSpec("example-sql", "table", Capability.RELATIONAL_SQL, ex
   gives. Any error it raises becomes a `ResolutionError` naming only its type; an `AccessError`
   is raised as it is.
 
+**What every serving reader does** (A8's MySQL and TiDB, A9's MongoDB and A10a's DuckDB and
+MotherDuck readers, aligned in A12). `offline`, `canonical` and `local` never reach a serving
+copy; under the two policies that do:
+
+| Case | Error | `preferred` | `remote` |
+|---|---|---|---|
+| A missing driver (PyMySQL, PyMongo, DuckDB) | the reader's factory raises `TargetError` naming `data-platform-access[<extra>]`; the client reports a `ResolutionError` (no usable target, nothing requested) | moves on to the next location | fails, naming the extra |
+| No base catalogue identity (`ServingTable.catalog_sha256` is `None`) | `VerificationFailed`: the table names no base catalogue, so the ledger's catalogue cannot be checked. Refused before anything is read: no connection, no statement, no ledger query | never reached: `ServingTable.of` sets it from the base entry | never reached |
+| A ledger entry for another pin only | `ResolutionError`: the ledger records no accepted copy (A9: publication) of the pin, so the copy cannot be located. Only the pin's ledger entry is asked for; the other entry is never used, and no row is read. An entry that exists but disagrees (content hash, catalogue, dataset, count) is `VerificationFailed` | moves on to the next location | fails; no other entry, table or version is read |
+| Over the size or row limit | `PolicyRefused`: the declared size and row count before the target is opened, then the reader's own counts (the ledger's, and A9's collection count) before any row is read | stops; no other location is tried | fails |
+| A changed copy | `VerificationFailed` from `read_serving`'s `verify_rows` (the content hash); nothing read is returned | moves on to the next location | fails |
+
+Each reader's error is tested in [`tests/test_relational.py`](tests/test_relational.py),
+[`tests/test_documents.py`](tests/test_documents.py) and
+[`tests/test_analytical.py`](tests/test_analytical.py), and what `preferred` and `remote` do in
+the same files, Scenarios B, C and D and
+[`tests/test_client_serving.py`](tests/test_client_serving.py).
+
 **What it guarantees**, each tested in [`tests/test_placements.py`](tests/test_placements.py),
 [`tests/test_content.py`](tests/test_content.py), [`tests/test_serving.py`](tests/test_serving.py),
 [`tests/test_client_serving.py`](tests/test_client_serving.py),
@@ -949,7 +968,8 @@ table = result.value  # a pyarrow.Table, verified before it was filtered and lim
 **`select`.** It reads one table at one version as `load(..., output="arrow")` does, through the
 same router and policies: `version` is a placement catalogue's identity, and `provider` names the
 one location `remote` reads; a v1 or v2 identity reads the canonical Parquet exactly as `load`
-does, under `offline` or `canonical` (`preferred` and `remote` stay `PolicyNotSupported` for it).
+does, under `offline`, `canonical` or `local` (`preferred` and `remote` stay `PolicyNotSupported`
+for it).
 `columns` and `filters` are `load`'s, and `limit` is a positive integer or `None` (every row);
 all three are applied to the verified table. The rows come in one order whatever the location
 read: by every column of the result, in its order, ascending, nulls last (`ordered`), so a
@@ -985,12 +1005,13 @@ at import, and without it the reader's target is a `TargetError` naming the extr
 
 **What is verified, in order, before anything is returned.**
 
-1. **The ledger entry.** Exactly the entry of the table's `(dataset_id, parquet_sha256)` is read
-   with connectors' `MySQLVerifier.accepted`. None is a `ResolutionError`. An entry of another
-   table or pin, one whose `content_sha256` is not the table's (the placement catalogue's), or
-   one whose `catalog_sha256` is not the table's base catalogue (`ServingTable.catalog_sha256`,
-   which `ServingTable.of` sets from the base entry) is `VerificationFailed`; no other entry,
-   table or version is ever tried.
+1. **The ledger entry.** A table that names no base catalogue is `VerificationFailed` before
+   anything is read (below). Exactly the entry of the table's `(dataset_id, parquet_sha256)` is
+   read with connectors' `MySQLVerifier.accepted`. None is a `ResolutionError`. An entry of
+   another table or pin, one whose `content_sha256` is not the table's (the placement
+   catalogue's), or one whose `catalog_sha256` is not the table's base catalogue
+   (`ServingTable.catalog_sha256`, which `ServingTable.of` sets from the base entry) is
+   `VerificationFailed`; no other entry, table or version is ever tried.
 2. **Limits.** The table's declared Parquet size and row count are checked against the client's
    limits before the target is opened (A7b); the ledger's row count must then be within
    `MAX_SERVING_ROWS` (`PolicyRefused`) and equal the declared count (`VerificationFailed`).
@@ -1011,7 +1032,8 @@ at import, and without it the reader's target is a `TargetError` naming the extr
 
 Every table the client reads carries its base catalogue's identity, so the ledger's
 `catalog_sha256` is always compared. A `ServingTable` built by hand without one (`None`) is
-checked on its Parquet pin, content hash and row count only.
+`VerificationFailed` before anything is read, as every serving reader refuses it (A12): the table
+names no base catalogue, so the ledger's catalogue cannot be checked.
 
 **Why filters apply after verification.** A subset of a table cannot be verified against the
 whole table's hash, so the whole table is read and verified on every read, then projected,
@@ -1020,9 +1042,10 @@ without columns, filters and a limit, and no filter value reaches the server. Th
 what this costs. Nothing is written: no DDL, no DML, no ledger entry.
 
 **Under the router**, as for every serving copy (A7b): `offline` reads the cache only and never
-builds a target or a driver; `canonical` reads the canonical Parquet only; `remote` reads the
-copy it names and nothing else; `preferred` moves on to the next location after rows that do not
-verify or an error reading the copy, never to another version, and stops at a `PolicyRefused`.
+builds a target or a driver; `canonical` and `local` read the canonical Parquet only; `remote`
+reads the copy it names and nothing else; `preferred` moves on to the next location after rows
+that do not verify or an error reading the copy, never to another version, and stops at a
+`PolicyRefused`.
 Errors name the location by its logical names and settings by their names: no host, user,
 database, password, statement or value read appears in one, and connectors' `MySQLError`, which
 keeps only an error number and a fixed category, is the cause of a server error.
@@ -1039,7 +1062,8 @@ unchanged, with sockets blocked:
 - **Read-only.** The statements that reach the server are exactly the ledger lookup, the column
   types and one `SELECT` of the declared columns, each a read, each in a committed transaction.
 - **Ledger first.** An entry for another Parquet pin is never used, an entry of another table is
-  refused, and a content hash or row count that differs is refused before any row is read.
+  refused, and a content hash or row count that differs is refused before any row is read; a
+  table that names no base catalogue is refused before anything is read.
 - **Types before rows.** A family mismatch, a renamed column or a missing table is
   `VerificationFailed` before any row is read.
 - **Verified rows.** One changed cell is `VerificationFailed`; `BOOLEAN`, `DATE`, `TIMESTAMP`,
@@ -1090,8 +1114,10 @@ generic read path changed.
 | `data_platform_access.client` | A9 lines: the `DataClient.documents` property, which imports the module on first use | none |
 
 The `mongodb` extra installs PyMongo `>=4.10,<5.0`, connectors' own constraint. Importing the
-module imports no driver; building a reader without PyMongo raises DataExcept's
-`DependencyError` naming `data-platform-access[mongodb]`.
+module imports no driver; building a reader without PyMongo raises a `TargetError` naming
+`data-platform-access[mongodb]`, as every serving reader reports a missing driver (A12): the
+client reports a location with no usable target, so `preferred` moves on to the next location
+and `remote` fails naming the extra.
 
 **Pages of documents.**
 
@@ -1114,8 +1140,8 @@ page.metadata  # the read's record, as load's: provider, role, content_sha256, l
 `find(dataset, *, version, filter=None, projection=None, limit=100, page_token=None,
 policy=None, provider=None) -> Retrieved[DocumentPage]`. Under `preferred` and `remote` it reads
 through the router as `load` does, which may reach the verified MongoDB serving copy; under
-`canonical` and `offline` it reads the canonical Parquet (`offline` from the cache only, never
-building a target). Either way the verified rows become documents through one contract,
+`canonical`, `local` and `offline` it reads the canonical Parquet (`offline` from the cache only,
+never building a target). Either way the verified rows become documents through one contract,
 connectors' and core's `DocumentContract.to_document`, rebuilt from the base entry's declared
 columns and grain without reading the Parquet, and are ordered by key, so a version's documents,
 pages and tokens are the same whichever location served them.
@@ -1141,9 +1167,13 @@ so a reader with a user has `least_privilege` false (none without a user), and
 `require_least_privilege` refuses it (`PolicyRefused`), before anything is requested.
 
 **What is verified, in order, before a row is returned.** The mirror of connectors' `verify`
-gate, read-only:
+gate, read-only. A table that names no base catalogue (`ServingTable.catalog_sha256` is `None`)
+is `VerificationFailed` before anything is read, as every serving reader refuses it (A12): the
+ledger's catalogue could not be checked.
 
-1. The ledger (`dpl_publications`) entry of exactly `<dataset>@<parquet sha256>`: its
+1. The ledger (`dpl_publications`) entry of exactly `<dataset>@<parquet sha256>`. None is a
+   `ResolutionError`, as for A8 and A10a (since A12; it was `VerificationFailed`): the copy
+   cannot be located, and no other entry, collection or version is read. Its
    `content_sha256` must be the table's (the placement's); its `catalog_sha256`, `dataset_id`,
    `parquet_sha256` and document count, when recorded, the base catalogue's and the table's;
    and it must name a collection a publication writes. The collection is taken from the ledger,
@@ -1158,7 +1188,9 @@ gate, read-only:
 
 A difference is `VerificationFailed` (steps 1 to 3 before any document is read), naming the
 location by its logical names only, so `preferred` moves on to the next location and `remote`
-tries nothing else; an error of the store is a `ResolutionError` naming only its type. No host,
+tries nothing else; no ledger entry for the pin is a `ResolutionError` (the copy cannot be
+located), which `preferred` moves on from in the same way, and an error of the store is a
+`ResolutionError` naming only its type. No host,
 user, database, collection, URI or query string appears in an error. The reader never writes,
 creates or drops anything.
 
@@ -1173,7 +1205,9 @@ own `publish` writes every table of an example base into a recording in-memory s
   equals the canonical read; dates, timestamps, booleans and NULLs read back as published.
 - **Refused copies.** One changed document, another validator, an extra document and a ledger
   that records other content are each `VerificationFailed` under `remote` (the last three before
-  any document is read), and `preferred` reads the canonical Parquet instead.
+  any document is read), and `preferred` reads the canonical Parquet instead. A ledger whose
+  only entry is another pin's is a `ResolutionError` under `remote`, with only the pin's entry
+  asked for, and `preferred` reads the canonical Parquet instead.
 - **Read-only, whole and unfiltered.** The server records only reads; the recorded operations are
   identical with and without a filter or projection; `$` keys and projections, bad limits and
   foreign tokens are refused before any read.
@@ -1234,9 +1268,12 @@ missing DuckDB (the `duckdb` extra; MotherDuck needs no other package) are `Targ
 the provider and the variables, never a path, database, token or URI; under the client they are
 `ResolutionError`s.
 
-**What is verified.** Every read, of either kind, runs in one read-only session (connectors'
-`AnalyticalEngine` with `read_only=True`: exactly one `SELECT` per call, by DuckDB's own parser;
-`execute` and transactions refused), in this order:
+**What is verified.** A table that names no base catalogue (`ServingTable.catalog_sha256` is
+`None`) is `VerificationFailed` before any session is opened, as every serving reader refuses it
+(A12; it was refused after the ledger lookup): the ledger's catalogue could not be checked.
+Every other read, of either kind, runs in one read-only session (connectors' `AnalyticalEngine`
+with `read_only=True`: exactly one `SELECT` per call, by DuckDB's own parser; `execute` and
+transactions refused), in this order:
 
 1. **The exact ledger entry.** A parameterised `SELECT` over connectors' `LEDGER` (quoted with
    connectors' `quote`) for exactly the pinned table's dataset ID and Parquet SHA-256. No entry
@@ -1286,6 +1323,7 @@ blocked and copies published by connectors' own code:
 - **Refused before reading.** A ledger content hash, catalogue or row count that differs, two
   entries for one pin, a column that is missing, extra, renamed or of another type, a declared
   type no publication maps, the limits, and a table whose row count differs from its ledger's.
+  A table that names no base catalogue is refused with no connection and no statement.
 - **Verified rows.** One changed cell is `VerificationFailed` under `remote`; `preferred` moves on
   to the canonical location.
 - **Read-only.** A write through the reader's connection fails (DuckDB opened the file
@@ -1428,8 +1466,9 @@ it before running the query locally.
 `offline`, `canonical`, `preferred` and `remote` work in a query exactly as they do for `load`
 (so `preferred` and `remote` may read a serving copy of rows through its registered
 `RowReader`). `hybrid`, several named locations in one query, needs explicit authorisation and
-is phase 2: it is `PolicyNotSupported` everywhere, never replaced. `verify_placements` keeps
-`offline` and `canonical` only.
+is phase 2: it is `PolicyNotSupported` everywhere, never replaced. `verify_placements` runs under
+`offline`, `canonical` and, since A12, `local`, which proves the same canonical Parquet as
+`canonical`.
 
 **What is refused**, each with `QueryRefused` before any dataset is read or the statement runs,
 and a message that names the rule or the statement's type, never the SQL text, a path, a host or
