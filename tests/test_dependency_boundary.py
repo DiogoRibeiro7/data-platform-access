@@ -70,6 +70,11 @@ OPTIONAL_IMPORTS: dict[str, frozenset[str]] = {
     # ``read_parquet_rows`` and hashes with core; ``serving`` reaches no service itself (a row
     # reader is given to it), and registers no reader.
     #
+    # A10a analytical: no import of its own. ``analytical`` reaches DuckDB (the ``duckdb``
+    # extra) and MotherDuck only through connectors' ``analytical.engine``, which imports DuckDB
+    # when a session opens; it checks that DuckDB is installed with ``importlib.util.find_spec``,
+    # which imports nothing.
+    #
     # A9 documents: no import of the mongodb extra. ``documents`` reaches PyMongo only through
     # connectors' ``MongoDocumentStore`` (which imports it on first use) and checks that it is
     # installed with ``importlib.util.find_spec``, which imports nothing.

@@ -66,6 +66,8 @@ as this package, which
 | (none) | `data-platform-core` v0.2.0, `data-platform-connectors` v0.2.0 with its `s3` extra (boto3), `data-platform-lakehouse` v0.2.0 (no extra), `DataExcept` 1.2.0, `pyarrow` >=17.0.0 (locked at 26.0.1) | every module imports; results as Arrow tables, record batches, Python records or files |
 | `pandas` | `pandas` >=2.2,<4.0 | results as pandas DataFrames |
 | `polars` | `polars` >=1.0,<3.0 | results as polars DataFrames |
+| `duckdb` | `duckdb` >=2.0.1,<3.0 (what connectors' `duckdb` extra installs) | reading analytical serving copies, in a local DuckDB file or MotherDuck (A10a) |
+| `mongodb` | `pymongo` >=4.10,<5.0 (connectors' constraint for its `mongodb` extra) | reading MongoDB serving copies (A9) |
 
 Both extras are declared now so that the pull requests below add modules without changing the
 dependencies. Each module's extra is listed with its module.
@@ -909,7 +911,7 @@ generic read path changed.
 | Module | Contents | Extra |
 |---|---|---|
 | `data_platform_access.documents` | `MongoRowReader` (a `serving.RowReader`) and its factory `mongodb_reader(setting, environ, require_least_privilege)`, registered as `READER`, `ReaderSpec("mongodb", "documents", Capability.DOCUMENT_STORE, mongodb_reader)`; `read_documents(source, location, table, *, max_rows=MAX_SERVING_ROWS) -> (names, rows)` over any `DocumentSource` (connectors' `MongoDocumentStore` is one); `document_contract(dataset_id, columns, keys, *, catalog_sha256, parquet_sha256)` and `entry_contract(entry)`; `Documents` (`client.documents`) with `find`; `DocumentPage`; `require_driver()`; `DEFAULT_LIMIT` (100), `MAX_LIMIT` (1000) | `mongodb` (PyMongo, reached only through connectors' store) |
-| `data_platform_access.serving` | A9 lines: `ServingTable.keys` (the base entry's grain) and `ServingTable.base_catalog_sha256`, filled by `ServingTable.of` | none |
+| `data_platform_access.serving` | A9 lines: `ServingTable.keys` (the base entry's grain), filled by `ServingTable.of`; the ledger's `catalog_sha256` is checked against A10a's `ServingTable.catalog_sha256` | none |
 | `data_platform_access.client` | A9 lines: the `DataClient.documents` property, which imports the module on first use | none |
 
 The `mongodb` extra installs PyMongo `>=4.10,<5.0`, connectors' own constraint. Importing the
@@ -1008,6 +1010,131 @@ own `publish` writes every table of an example base into a recording in-memory s
   ([`tests/integration/test_mongodb_service.py`](tests/integration/test_mongodb_service.py), marked
   `mongodb_service` and skipped elsewhere): only read commands are sent, and a changed document is
   refused. It uses no secret and no hosted deployment.
+
+### A10a: analytical reads
+
+Verified reads of a table's analytical serving copy: a DuckDB table, in a local database file or
+in MotherDuck, as data-platform-connectors' MotherDuck publication writes it
+(`analytical.motherduck.publication.publish`: the content-addressed table
+`<table>__<parquet sha256[:12]>`, reconciled in a separate session, then accepted in the
+provider's ledger `dpl_publications`, which records the dataset ID, the Parquet SHA-256, the
+catalogue identity, the canonical content hash, the table name and the row count). The module
+registers the `RowReader` of `duckdb`/`table` locations with A7's `register_reader` when it is
+imported, and nothing else: there is no new client verb. The client reaches it through `load` and
+`stream` under `remote` (with `provider=`) and `preferred`, as A7b reads any serving copy of rows,
+and A10b's `analytics.query` will reach it through `load`.
+
+| Module | Contents | Extra |
+|---|---|---|
+| `data_platform_access.analytical` | `READER`, the `ReaderSpec` of `duckdb`/`table` locations (capability `columnar-analytics`), registered on import; its factory `analytical_reader(setting, environ, require_least_privilege) -> AnalyticalReader`; `AnalyticalReader` (`provider_id`, `kind`, `least_privilege`, `read_rows(setting, location, table)`, `engine()`, a new read-only session, and `describe()`); `declared_types(columns)`; `ENGINE`, `FORMAT`, `DUCKDB_KIND`, `MOTHERDUCK_KIND`, `MOTHERDUCK_ROLE`, `LOCAL_SCHEMA`, `EXTRA` | `duckdb` |
+| `data_platform_access.serving` | A10a lines: `ServingTable.catalog_sha256`, the base catalogue's identity, set by `ServingTable.of`, which the ledger's must equal | none |
+
+```python
+import data_platform_access.analytical  # installs the reader of duckdb/table locations
+from data_platform_access.client import DataClient
+
+# The research machine's targets, in its environment:
+#   DATA_PLATFORM_TARGETS=example-a,example-b
+#   DATA_PLATFORM_TARGET_EXAMPLE_A=local:/data/example-a
+#   DATA_PLATFORM_TARGET_EXAMPLE_B=duckdb:/data/example-b/example_db.duckdb
+# or, for MotherDuck, DATA_PLATFORM_TARGET_EXAMPLE_B=motherduck:reader and connectors'
+# MOTHERDUCK_DATABASE, MOTHERDUCK_SCHEMA and MOTHERDUCK_TOKEN.
+client = DataClient.from_env()
+pinned = "<the placement catalogue's full SHA-256>"
+result = client.load("example.counts", version=pinned, policy="remote", provider="example-b")
+(record,) = result.records  # schema_version 2, provider_id example-b, role serving
+```
+
+**Targets.** Two kinds, from `DATA_PLATFORM_TARGET_<PROVIDER>` only, never from the catalogue:
+
+| Target | Opens |
+|---|---|
+| `duckdb:<path>` | a local DuckDB database file, given by an absolute path; it must exist and is never created. Opened **read-only** with connectors' `local_connector(path, read_only=True)`, which also turns extension auto-loading, auto-installing and community extensions off and locks the configuration. The ledger and tables are read in the file's own database (`current_database()`) and schema `main`. No credential: `least_privilege` is `None` |
+| `motherduck:reader` | MotherDuck, with connectors' settings resolved from the environment (`MOTHERDUCK_DATABASE`, `MOTHERDUCK_SCHEMA`, `MOTHERDUCK_TOKEN`; no settings file), connected with connectors' `motherduck_connector` under its `remote` policy: SaaS mode (`md:<database>?saas_mode=true`), the most restrictive mode connectors documents, in which MotherDuck refuses local file and extension access; the token travels only in the connection's `config`. Any other argument (`writer`, `admin`, ...) is refused. Connectors documents no read-only MotherDuck token, so `least_privilege` is `False`, and a client with `require_least_privilege` refuses the target (`PolicyRefused`) |
+
+A target is resolved, and the reader built, only when the location is about to be read; nothing
+is opened until then, and every read opens a new session and closes it, whether it succeeded or
+not. A missing or relative file, an unknown kind, missing or invalid MotherDuck settings and a
+missing DuckDB (the `duckdb` extra; MotherDuck needs no other package) are `TargetError`s naming
+the provider and the variables, never a path, database, token or URI; under the client they are
+`ResolutionError`s.
+
+**What is verified.** Every read, of either kind, runs in one read-only session (connectors'
+`AnalyticalEngine` with `read_only=True`: exactly one `SELECT` per call, by DuckDB's own parser;
+`execute` and transactions refused), in this order:
+
+1. **The exact ledger entry.** A parameterised `SELECT` over connectors' `LEDGER` (quoted with
+   connectors' `quote`) for exactly the pinned table's dataset ID and Parquet SHA-256. No entry
+   is a `ResolutionError`, two entries for the pin are `VerificationFailed`, and no other entry
+   is ever used.
+2. **The entry.** Its `content_sha256` must be the placement's, its `catalog_sha256` the base
+   catalogue's identity and its row count the declared one; otherwise `VerificationFailed`, before
+   the table is touched. The physical table name is the ledger's, never the catalogue's, and is
+   always a quoted identifier.
+3. **The columns.** The table's columns and types (`information_schema`, as connectors'
+   `reconcile` reads them) must be those a publication of the declared columns creates
+   (`declared_types`, connectors' `TablePlan.columns`): a missing, extra, renamed, reordered or
+   retyped column is `VerificationFailed` before any row is read, naming only declared columns.
+4. **The limits.** The ledger's row count and the declared size against `MAX_SERVING_ROWS` and
+   `MAX_SERVING_BYTES` (`PolicyRefused`), then the table's `count(*)` against the ledger's
+   (`VerificationFailed`), before any row is read.
+5. **The rows.** Every row, in the declared column order, as `reconcile` reads them back
+   (`AnalyticalEngine.query`), so a correct copy hashes exactly as the publication did. A7b's
+   `read_serving` then verifies them whole with `verify_rows` (declared columns, row count,
+   content hash) before anything is returned; filters and projections apply only after that,
+   on the Arrow table, and never reach SQL.
+
+Nothing is written: no ledger entry, no table, no `ATTACH` beyond connectors' own connector, and
+a local file's bytes do not change.
+
+**Why `latest_accepted` is not used.** Connectors' `latest_accepted(engine, database, schema,
+dataset_id)` returns the dataset's *newest* accepted table, which is what research code that
+names only a dataset wants. Access never picks: a placement pins one Parquet SHA-256 under one
+catalogue identity, and its receipt verified that table's content. The newest entry may be
+another version of the dataset, so the reader reads only the entry for exactly the pinned
+`(dataset_id, parquet_sha256)`, and without it fails rather than read another. Connectors'
+`accepted` is exact but returns no catalogue identity, which the ledger records and the reader
+checks, so the reader runs its own parameterised `SELECT`.
+
+The errors the reader raises itself (no ledger entry, a ledger entry, columns or count that
+differ, the limits) name the location by its logical names and no policy, since a `RowReader` is
+given none; those of `read_serving` (the rows' verification) and of the router name the policy as
+well.
+
+**What it guarantees**, each tested in [`tests/test_analytical.py`](tests/test_analytical.py) and
+[`tests/acceptance/test_scenario_d.py`](tests/acceptance/test_scenario_d.py), with sockets
+blocked and copies published by connectors' own code:
+
+- **Exact entry, never the newest.** With two versions of a dataset accepted in one file, each
+  pin reads its own table, and the newest table is never read for the older pin; without the
+  pinned entry nothing is read.
+- **Refused before reading.** A ledger content hash, catalogue or row count that differs, two
+  entries for one pin, a column that is missing, extra, renamed or of another type, a declared
+  type no publication maps, the limits, and a table whose row count differs from its ledger's.
+- **Verified rows.** One changed cell is `VerificationFailed` under `remote`; `preferred` moves on
+  to the canonical location.
+- **Read-only.** A write through the reader's connection fails (DuckDB opened the file
+  read-only), its guard refuses every statement but one `SELECT`, every statement run is a single
+  `SELECT`, the file's bytes do not change, the session is closed after every read, failed or
+  not, and the connection cannot load or install an extension (only DuckDB's built-in extensions
+  are loaded).
+- **Targets.** `motherduck:<anything but reader>`, missing DuckDB (naming the extra), missing or
+  relative files, unknown kinds and missing or invalid MotherDuck settings are refused, naming
+  variables only; MotherDuck is refused when least privilege is required.
+- **MotherDuck without MotherDuck.** `duckdb.connect` of an `md:` URI is replaced by a local
+  stand-in: connectors' connector asks for `md:<database>?saas_mode=true` with the token only in
+  its `config`, the read verifies, and no token or database appears in an error, `describe`,
+  `repr` or the metadata. No hosted MotherDuck read is part of this package's tests.
+
+**Scenario D** ([`tests/acceptance/test_scenario_d.py`](tests/acceptance/test_scenario_d.py)): a
+publisher archives a generic Silver base and publishes each table with connectors' own
+`TablePlan.build` and `publish` into a local DuckDB file, as it would into MotherDuck; a placement
+catalogue lists P1 (canonical Parquet) and P2 (the DuckDB copy, with a content receipt), and P2's
+target is `duckdb:<path>`. Under `remote` and `preferred` the client returns exactly the canonical
+read, with version 2 metadata naming P2 as a serving copy; one changed cell, a dropped column and a
+ledger content mismatch are each `VerificationFailed` under `remote` (the last two before any row
+is read), and `preferred` moves on to P1; the reader's connection is read-only and loads no
+extension.
 
 ## Installation
 

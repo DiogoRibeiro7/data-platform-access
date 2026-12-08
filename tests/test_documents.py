@@ -328,7 +328,7 @@ def typed(server: Server) -> Typed:
         rows=len(TYPED.rows),
         size_bytes=1,
         keys=TYPED.keys,
-        base_catalog_sha256=TYPED.catalog_sha256,
+        catalog_sha256=TYPED.catalog_sha256,
     )
     return Typed(plan, table, documents_location(PROVIDER, plan.content_sha256))
 
@@ -579,7 +579,7 @@ def test_a_count_over_the_limit_is_refused_by_policy_before_any_document_is_read
     "change",
     [
         {"keys": ()},
-        {"base_catalog_sha256": None},
+        {"catalog_sha256": None},
         {"columns": (*TYPED.columns[:-1], ("small", "BLOB"))},
         {"columns": (("_id", "VARCHAR"), *TYPED.columns[1:])},
     ],

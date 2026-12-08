@@ -8,8 +8,9 @@ P1 (a local directory) and served as documents at ``example-docs`` (``mongodb``/
 with a receipt that verified its content hash. A research project then reads pages of documents
 through ``client.documents.find`` under ``remote`` and ``preferred``: the same documents, pages
 and tokens as the canonical Parquet gives, with metadata naming the serving copy. A changed
-document, another validator, an extra document and a ledger that records other content are each
-``VerificationFailed``, the last two before any document is read. The server records every
+document, another validator, an extra document and a ledger that records other content or
+another base catalogue are each ``VerificationFailed``, all but the first before any document
+is read. The server records every
 operation: only reads reach it, and the filter never does. Sockets are blocked throughout.
 """
 
@@ -343,3 +344,16 @@ def test_a_ledger_that_records_other_content_is_refused_before_reading(
         ("close", ""),
     ]
     assert json.loads(remote_calls[1][2])["filter"] == {"_id": ledger_id}
+
+
+def test_a_ledger_that_records_another_base_catalogue_is_refused_before_reading(
+    tmp_path: Path, scenario: Scenario
+) -> None:
+    scenario.ledger(COUNTS)["catalog_sha256"] = "0" * 64
+    error = _refused(tmp_path, scenario)
+    assert "another base catalogue" in str(error) and "no document was read" in str(error)
+    assert [call[:2] for call in _remote_calls(scenario.server)] == [
+        ("connect", ""),
+        ("find_one", LEDGER),
+        ("close", ""),
+    ]

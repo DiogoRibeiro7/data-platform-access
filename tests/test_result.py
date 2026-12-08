@@ -139,7 +139,8 @@ def test_a_record_of_rows_verified_by_content_is_schema_version_2() -> None:
     assert record["content_sha256"] == CONTENT and record["artifact_sha256"] == PARQUET
     # The version is derived, never given: removing the hash makes the record version 1.
     assert dataclasses.replace(metadata, content_sha256=None).schema_version == 1
-    with pytest.raises(TypeError, match="init=False"):
+    # Python 3.13 raises TypeError here; 3.11 and 3.12 raise ValueError.
+    with pytest.raises((TypeError, ValueError), match="init=False"):
         dataclasses.replace(metadata, schema_version=1)
 
 

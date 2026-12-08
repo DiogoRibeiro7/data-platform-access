@@ -209,7 +209,7 @@ def _limit(label: str, table: ServingTable, what: str, count: int, limit: int) -
 
 
 def _serving_contract(table: ServingTable, label: str) -> DocumentContract:
-    if not table.keys or table.base_catalog_sha256 is None:
+    if not table.keys or table.catalog_sha256 is None:
         raise ResolutionError(
             f"The table {table.dataset_id} was given without its key or base catalogue, so its "
             f"document contract cannot be rebuilt; nothing was read from {label}.",
@@ -220,7 +220,7 @@ def _serving_contract(table: ServingTable, label: str) -> DocumentContract:
             table.dataset_id,
             table.columns,
             table.keys,
-            catalog_sha256=table.base_catalog_sha256,
+            catalog_sha256=table.catalog_sha256,
             parquet_sha256=table.parquet_sha256,
         )
     except PublicationError as error:
@@ -259,10 +259,8 @@ def _accepted(
         )
         raise _failed(label, reason)
     recorded = entry.get("catalog_sha256")
-    if recorded is not None and recorded != table.base_catalog_sha256:
-        reason = (
-            f"its ledger records another base catalogue than {table.base_catalog_sha256}{before}"
-        )
+    if recorded is not None and recorded != table.catalog_sha256:
+        reason = f"its ledger records another base catalogue than {table.catalog_sha256}{before}"
         raise _failed(label, reason)
     if "documents" in entry:
         documents = _count(entry["documents"])
