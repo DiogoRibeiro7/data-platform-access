@@ -189,7 +189,7 @@ resolved_reference = "c10ae7174bfaf6cacd7b73abdcecbe30e2725576"
 
 [[package]]
 name = "data-platform-lakehouse"
-version = "0.2.0"
+version = "0.3.0"
 description = "Raw mirrors, Silver curation, the content-addressed Parquet archive and Iceberg tables for the data platform."
 optional = false
 python-versions = ">=3.11,<3.15"
@@ -210,8 +210,8 @@ pyarrow = ["pyarrow (>=17.0.0)"]
 [package.source]
 type = "git"
 url = "https://github.com/DiogoRibeiro7/data-platform-lakehouse.git"
-reference = "v0.2.0"
-resolved_reference = "5acef0ce2e748388dfaba737f2c41bae3823c069"
+reference = "v0.3.0"
+resolved_reference = "268caddba8e01b06124a5506d66053c356ec2871"
 
 [[package]]
 name = "dataexcept"
@@ -1437,4 +1437,4 @@ polars = ["polars"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "81cb7c3e8afc1b52a41d40da918e2c90a43e68af52f60c2032253f022e435fe3"
+content-hash = "5d83a1a0e460abb9a615012562f09ebc64ec8c00f53d1fdb00437571b2c50b6f"
