@@ -142,6 +142,30 @@ All notable changes to this package are recorded here. Versions follow semantic 
   own `publish` writes to; and a `Relational integration` workflow that runs it against a
   `mysql:8.4` service container with a `SELECT`-only reader identity, skipped elsewhere.
 
+<!-- A10a analytical serving reads: analytical -->
+
+- `data_platform_access.analytical`: the `RowReader` of analytical serving copies (engine
+  `duckdb`, format `table`), registered on import (`READER`, capability `columnar-analytics`),
+  with two target kinds: `duckdb:<path>`, a local DuckDB database file opened read-only through
+  connectors' `local_connector(path, read_only=True)` (extensions neither loaded nor installed,
+  configuration locked), and `motherduck:reader`, connectors' MotherDuck settings from the
+  environment connected in SaaS mode; any other MotherDuck argument is refused, and MotherDuck is
+  refused when least privilege is required (connectors documents no read-only token). Every read
+  runs one read-only, select-only session: the ledger entry (`dpl_publications`) for exactly the
+  pinned dataset ID and Parquet SHA-256, never the newest (`latest_accepted` is not used); its
+  content hash, base catalogue and row count; the table's columns and types against connectors'
+  `TablePlan.columns` (`declared_types`); the limits and the table's row count, all before any
+  row is read; then the whole table in the declared column order, which `read_serving` verifies
+  with `verify_rows`. Nothing is written. Errors name settings and logical names, never a path,
+  database or token. `AnalyticalReader`, `analytical_reader`, `declared_types`.
+- `ServingTable.catalog_sha256`: the base catalogue's identity, set by `ServingTable.of`, so that
+  a reader can check the catalogue its provider's ledger records; `None` by default.
+- The `duckdb` extra: `duckdb` >=2.0.1,<3.0, what connectors' `duckdb` extra installs (already
+  locked at 2.0.1 for the tests). MotherDuck needs no other package.
+- Scenario D as an acceptance test: tables published by connectors' own MotherDuck publication
+  into a local DuckDB file, read under `remote` and `preferred` and equal to the canonical read;
+  a changed cell, a dropped column and a ledger content mismatch refused.
+
 ## [0.1.0] - 2026-12-07
 
 First version: the retrieval policies and the verified cache, the public-registry transport for

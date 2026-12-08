@@ -75,6 +75,11 @@ OPTIONAL_IMPORTS: dict[str, frozenset[str]] = {
     # ``MySQLVerifier``); connectors' ``pymysql_connector`` imports PyMySQL, access's and
     # connectors' ``mysql`` extra, when a reader first connects. ``relational`` only asks
     # whether it is installed (``importlib.util.find_spec``), so that its error names the extra.
+    #
+    # A10a analytical: no import of its own. ``analytical`` reaches DuckDB (the ``duckdb``
+    # extra) and MotherDuck only through connectors' ``analytical.engine``, which imports DuckDB
+    # when a session opens; it checks that DuckDB is installed with ``importlib.util.find_spec``,
+    # which imports nothing.
 }
 """Third-party top-level packages each named module may import, as an optional extra."""
 EXTRAS = {"pandas": "pandas", "polars": "polars"}

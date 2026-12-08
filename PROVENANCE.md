@@ -421,3 +421,43 @@ Tests:
 | `CHANGELOG.md` | - | A8 entries under `[Unreleased]`, after A7b's |
 | `.github/workflows/ci.yml` | - | A8 section of the import check: from the installed wheel without the extra, the reader registered, no driver imported or installed, the writer role refused, a reader target refused naming the `mysql` extra, and a bad limit refused before anything is read |
 | `.github/workflows/relational-integration.yml` | - | new: the `mysql:8.4` service container job (a writer identity, a `SELECT`-only reader identity, TLS off for the loopback host through connectors' flags, throwaway passwords, no secret, `pull_request` and `push` only) that runs `tests/integration` |
+
+## A10a: analytical reads
+
+New code. The lab has no reader of its MotherDuck copies by pin: its MotherDuck command line
+looks a dataset's table up with `latest_accepted` (`motherduck/cli.py`), the newest accepted
+one, which access never does.
+Connectors' `analytical/engine.py` (`AnalyticalEngine`, `local_connector`, `motherduck_connector`,
+`Policy`, `quote`, `sanitise`), `analytical/motherduck/publication.py` (`TablePlan`, `LEDGER`,
+`ledger_ddl`, `ledger_rows`, `accepted`, `latest_accepted`, `reconcile`, `publish`,
+`table_exists`, `_TYPES`), `analytical/motherduck/settings.py` (`resolve_motherduck`,
+`resolve_target`, `MotherDuckSettings.uri` and `describe`), `analytical/motherduck/
+capabilities.py` and `quota.py`, its provider profile of MotherDuck (`providers/documented.py`)
+and its tests' in-process stand-in for MotherDuck (`tests/test_analytical_motherduck_
+publication.py`) were read at `v0.2.0` (commit `7f643583bc46a3ddeacce846074cba651289b9aa`);
+the engine, the connectors, `quote`, `LEDGER`, `_TYPES`, `table_exists` and
+`resolve_motherduck` are called, and `TablePlan`, `publish` and `latest_accepted` are called in
+tests only. Nothing is copied: the ledger lookup is a parameterised `SELECT` of the reader's own,
+because connectors' exact lookup, `accepted`, returns no catalogue identity. The lakehouse's
+`archive.source.source_from_catalog` (tests only) at `v0.2.0`, and ADRs 0005, 0006 and 0007 at
+the lab's commit `35e0c37`, were read. DuckDB 2.0.1 (the locked version) runs the tests.
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `src/data_platform_access/analytical.py` | - | new: `READER` (registered on import), `analytical_reader`, `AnalyticalReader`, `declared_types` and the target kinds `duckdb:<path>` and `motherduck:reader`; the read path (the exact ledger entry, its checks, the columns and types, the limits, the count, the whole table) |
+| `src/data_platform_access/serving.py` | - | A10a lines: `ServingTable.catalog_sha256` (default `None`) and `ServingTable.of` setting it from the base entry |
+| `pyproject.toml` | - | A10a lines: the optional `duckdb` dependency (connectors' `duckdb` extra's constraint) and the `duckdb` extra |
+| `poetry.lock` | - | relocked with `poetry lock`: `duckdb` 2.0.1 (already locked for the dev group) in the main group under the `duckdb` extra, the `[extras]` table and the content hash |
+
+Tests:
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `tests/test_analytical.py` | - | new; sockets blocked. The registration and the extra; each target kind and every refusal of its setting (another MotherDuck argument, missing DuckDB, a missing, relative or non-file path, missing or invalid MotherDuck settings, least privilege), none showing a path, database or token; the exact ledger entry with two versions accepted in one file, never the newest; each refusal before any row is read (content hash, catalogue, unknown catalogue, row count, two entries, no ledger, no entry, an invalid or missing table, columns missing, extra, renamed or retyped, an unmapped declared type, the row and size limits, a table holding other rows); one changed cell verified by `read_serving`; the read-only, select-only session, its locked configuration, nothing written, the session closed after every read, failed or not; MotherDuck through a local stand-in for `md:` URIs (SaaS mode, the token only in `config`, through the client with metadata and least privilege, a failed connection naming only its type) |
+| `tests/acceptance/test_scenario_d.py` | - | new: Scenario D of the plan (see README.md, A10a) |
+| `tests/support/analytical_copy.py` | - | new: tables published by connectors' own `TablePlan.build` and `publish` into a local DuckDB file (both sessions cursors of one connection, as connectors' tests do with their in-memory stand-in), a writable connection for changes, and a recorder of every statement connectors' engine runs; every name is an example |
+| `tests/test_package.py` | - | A10a line: the extras the distribution offers include `duckdb` |
+| `tests/test_dependency_boundary.py` | - | A10a lines: the comment in `OPTIONAL_IMPORTS` (no import of its own) |
+| `README.md` | - | A10a lines: the A10a subsection; outside it, the `duckdb` row of the extras table |
+| `CHANGELOG.md` | - | A10a entries under `[Unreleased]`, after A7b's |
+| `.github/workflows/ci.yml` | - | A10a section of the import check: from the installed wheel, the reader registered on import, a MotherDuck target other than the reader refused, and a duckdb target refused without DuckDB naming the extra (with DuckDB, opened read-only) |

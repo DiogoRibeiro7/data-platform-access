@@ -231,7 +231,7 @@ version = "2.0.1"
 description = "DuckDB in-process database"
 optional = false
 python-versions = ">=3.11.0"
-groups = ["dev"]
+groups = ["main", "dev"]
 files = [
     {file = "duckdb-2.0.1-cp311-cp311-macosx_10_15_universal2.whl", hash = "sha256:13b30d7a5894eba65b13692d7527c6ab34272ac356c9048bf5c6546bc3c8595e"},
     {file = "duckdb-2.0.1-cp311-cp311-macosx_10_15_x86_64.whl", hash = "sha256:8d6ed58d7cd42d7f2afafa0c9900cd7842d07d7bd7c1f6a2f9e7fdb5dffda756"},
@@ -249,6 +249,7 @@ files = [
     {file = "duckdb-2.0.1-cp312-abi3-win_arm64.whl", hash = "sha256:c73e8f28853c66d0590ec1bd35ee6ef837ccd50fa4b429149f79ec57e0f0556a"},
     {file = "duckdb-2.0.1.tar.gz", hash = "sha256:5b3f493140e35b75298ee0fc606d98e3065e8601e64fe81b09326de7a6fd68e0"},
 ]
+markers = {main = "extra == \"duckdb\""}
 
 [package.extras]
 all = ["adbc-driver-manager", "fsspec", "ipython", "numpy", "pandas", "pyarrow"]
@@ -1310,6 +1311,7 @@ socks = ["pysocks (>=1.5.6,!=1.5.7,<2.0)"]
 zstd = ["backports-zstd (>=1.0.0) ; python_version < \"3.14\""]
 
 [extras]
+duckdb = ["duckdb"]
 mysql = ["pymysql"]
 pandas = ["pandas"]
 polars = ["polars"]
@@ -1317,4 +1319,4 @@ polars = ["polars"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "b3ce52ee4a5abd1bdc620c651b19b936e4c2f01394e9255dee931df0dea791e1"
+content-hash = "c9985bd0e1f689d2974d33b17bd8c07ef2a05904cd6c114fb5ecb9076e3f97f1"

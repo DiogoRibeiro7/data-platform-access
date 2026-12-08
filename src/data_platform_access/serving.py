@@ -100,6 +100,9 @@ class ServingTable:
     """The declared row count."""
     size_bytes: int
     """The Parquet artifact's declared size."""
+    catalog_sha256: str | None = None
+    """A10a: the base catalogue's identity (the entry's ``catalog_sha256``, not the placement's),
+    which connectors' publication ledgers record with each copy; ``None`` when not known."""
 
     @classmethod
     def of(cls, placement: Placement) -> ServingTable:
@@ -119,6 +122,7 @@ class ServingTable:
             columns=tuple(entry.definition.columns),
             rows=entry.rows,
             size_bytes=entry.size_bytes,
+            catalog_sha256=entry.catalog_sha256,
         )
 
     @property

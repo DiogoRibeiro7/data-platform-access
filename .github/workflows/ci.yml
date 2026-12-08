@@ -650,6 +650,59 @@ jobs:
 
           check_relational()
 
+
+          # A10a analytical: the duckdb extra, which the environments above do not install. From
+          # the installed wheel: importing the module registered the reader of duckdb/table
+          # locations, with the columnar-analytics capability; a MotherDuck target other than
+          # motherduck:reader is refused; and without DuckDB a duckdb target is refused naming
+          # the extra, before anything is opened (with DuckDB, the file is opened read-only).
+          def check_analytical():
+              import tempfile
+              from pathlib import Path
+
+              from data_platform_access import analytical
+              from data_platform_access.targets import TargetError, TargetSetting, reader_for
+
+              spec = reader_for("duckdb", "table")
+              assert spec is analytical.READER, spec
+              assert spec.capability.value == "columnar-analytics"
+              variable = "DATA_PLATFORM_TARGET_EXAMPLE_B"
+              writer = TargetSetting("example-b", variable, "motherduck", "writer")
+              try:
+                  analytical.analytical_reader(writer, {}, False)
+              except TargetError as error:
+                  assert error.settings == (variable,), error.settings
+              else:
+                  raise AssertionError("a MotherDuck target other than the reader was accepted")
+              with tempfile.TemporaryDirectory() as directory:
+                  path = Path(directory) / "example.duckdb"
+                  setting = TargetSetting("example-b", variable, "duckdb", str(path))
+                  if importlib.util.find_spec("duckdb") is None:
+                      path.write_bytes(b"")
+                      try:
+                          analytical.analytical_reader(setting, {}, False)
+                      except TargetError as error:
+                          assert "data-platform-access[duckdb]" in str(error), str(error)
+                          assert directory not in str(error), str(error)
+                      else:
+                          raise AssertionError("a duckdb target was built without DuckDB")
+                  else:
+                      import duckdb
+
+                      with duckdb.connect(str(path)) as connection:
+                          connection.execute("CREATE TABLE example (value INTEGER)")
+                      reader = analytical.analytical_reader(setting, {}, False)
+                      with reader.engine() as engine:
+                          try:
+                              engine.connection.execute("INSERT INTO example VALUES (1)")
+                          except duckdb.Error:
+                              pass
+                          else:
+                              raise AssertionError("the database file was opened writable")
+
+
+          check_analytical()
+
           print(f"{extra}: checked {len(names) + 1} modules from {location}")
           PY
 
