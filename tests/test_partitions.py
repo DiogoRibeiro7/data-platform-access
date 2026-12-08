@@ -195,7 +195,7 @@ def test_canonical_opens_the_archive_only_on_a_miss_and_once_per_call(
     assert third.value.to_pylist() == _rows()
 
 
-@pytest.mark.parametrize("policy", ["local", "preferred", "remote", "hybrid"])
+@pytest.mark.parametrize("policy", ["preferred", "remote", "hybrid"])
 def test_other_policies_are_refused_even_when_cached(
     tmp_path: Path, published: PublishedPartitions, recorded: Recorded, policy: str
 ) -> None:

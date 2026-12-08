@@ -492,3 +492,50 @@ Tests:
 | `README.md` | - | A10a lines: the A10a subsection; outside it, the `duckdb` row of the extras table |
 | `CHANGELOG.md` | - | A10a entries under `[Unreleased]`, after A7b's |
 | `.github/workflows/ci.yml` | - | A10a section of the import check: from the installed wheel, the reader registered on import, a MotherDuck target other than the reader refused, and a duckdb target refused without DuckDB naming the extra (with DuckDB, opened read-only) |
+
+## A10b: federated queries
+
+New code. The lab has no federated query: ADR 0007
+(`docs/architecture/adr/0007-federated-query-sandbox.md`, the same blob at the lab's commits
+`d8ad4d5`, `3c77d31` and `35e0c37`) was read and is implemented here, phase 1 only. Connectors' `analytical/engine.py` at `v0.2.0` (`AnalyticalEngine`
+with `read_only=True`, its `statement_types` and `register`, `Policy`, `quote`, `sanitise`) is
+called, never copied; its `local_connector` is not used, because it leaves external access on and
+sets no limits, so the module opens its own locked-down connection and hands it to the engine.
+DuckDB's own parser decides what a statement is (`extract_statements`, through the engine, and
+`json_serialize_sql`); nothing is matched with patterns.
+
+**ADR 0007's assumption, verified.** A registered Arrow table stays queryable after
+`enable_external_access=false` and `lock_configuration=true`: true on DuckDB 2.0.1 (the locked
+version; pyarrow 26.0.1) on Windows, by
+`tests/test_analytics.py::test_adr_0007_a_registered_arrow_table_stays_queryable_under_the_lock_down`,
+which CI runs on Linux and Windows, and the CI import check repeats it from the installed wheel. Found with it, on 2.0.1: the lock-down refuses every file, URL, glob,
+file `ATTACH`, `COPY`, `EXPORT`, `IMPORT`, extension `INSTALL` and `LOAD`, and `duckdb_extensions()`
+with a `PermissionException`, and every `SET`, `RESET`, `PRAGMA` and profiling call with an
+`InvalidInputException` (configuration locked); `ATTACH ':memory:'`, `CREATE`, `CHECKPOINT` and
+`VACUUM` still run against the in-memory database, and `current_setting`, `duckdb_settings()`,
+`pg_settings` and `SHOW` still expose `secret_directory`, `allowed_paths` (filled in by DuckDB)
+and the time zone (not a startup option), so the statement check refuses all of them.
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `src/data_platform_access/analytics.py` | - | new: `Analytics.query`, `DatasetRef`, `QueryLimits`, `DEFAULT_LIMITS`, the lock-down (`LOCKED_DOWN`, the connector, the settings read back), the statement check (`QUERY_NODES`, `TABLE_FUNCTIONS`, `REFUSED_FUNCTIONS`, the catalogue's relation names), the input limits from the pins and on the tables read, the deduplicated reads through `load`, registration, timed and bounded execution, closing |
+| `src/data_platform_access/errors.py` | - | A10b lines: `QueryRefused`, with `limit` |
+| `src/data_platform_access/policy.py` | - | A10b lines: `local` in `SUPPORTED_POLICIES` and `ROUTED_POLICIES`, `CANONICAL_READS`, the docstrings |
+| `src/data_platform_access/client.py` | - | A10b lines: `DataClient.analytics` (imports the module when called); `_Session` reads the archive under `CANONICAL_READS`; `_PROBED` gains `local`; the module, `POLICY_VARIABLE`, `_Session` and `load` docstrings |
+| `src/data_platform_access/router.py`, `raw.py` | - | A10b lines: `local` routed and fetched as `canonical` (`CANONICAL_READS` in place of `is Policy.CANONICAL`), the docstrings |
+| `src/data_platform_access/cache.py`, `serving.py` | - | A10b lines: docstrings, and `check_limits`' message naming `local` |
+| `pyproject.toml` | - | A10b lines: comments only; the `duckdb` extra is A10a's |
+| `poetry.lock` | - | unchanged (A10a's) |
+
+Tests:
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `tests/test_analytics.py` | - | new; sockets blocked. ADR 0007's assumption; the connection opened locked down before any registration or statement (a recording stand-in for the `duckdb` module); the lock-down alone refusing files, URLs and extensions (a sentinel file's access time unchanged, nothing written) and any setting change; every refused statement before anything is read, registered or run, without the SQL, a path or a host in the message; every catalogue relation and every table function and table macro but the allowed ones; the limits and their checks before any fetch and on the tables read; the result limit (also when the reader's batches end on the limit), the time limit, memory and temporary disk (removed after); `hybrid` and unknown names; one read per dataset; the connection closed on every failure; records in alias order under `local`, `canonical` and `offline`; accepted query shapes; arguments; the missing extra; `QueryRefused` pickling |
+| `tests/test_local_policy.py` | - | new; sockets blocked. Every read under `local` against the same read under `canonical` (`load`, `stream`, discovery, partitions, A8's `relational.select`, A9's `documents.find`, raw files, the router's route and refusal), and `hybrid` refused everywhere |
+| `tests/acceptance/test_scenario_f.py` | - | new: Scenario F's offline part (see README.md, A10b), over `tests/fixtures/archive_v1` and A7b's fake `RowReader` (imported from `tests/test_client_serving.py`) |
+| `tests/test_policy.py`, `test_cache.py`, `test_raw.py`, `test_client.py`, `test_partitions.py`, `test_router.py`, `test_serving.py` | - | A10b lines: `local` removed from the policies they expect refused (A1, A4, A5, A6, A7 and A7b tests), and asserted implemented where they list the implemented ones |
+| `tests/test_dependency_boundary.py` | - | A10b lines: `analytics` may import `duckdb`; `EXTRAS` gains `duckdb` |
+| `README.md` | - | A10b lines: the A10b subsection (federated queries, the lock-down, limits, `local`, what is refused, ADR 0007 status); outside it, the introduction's policies and list, the import-direction row, the `duckdb` extra's use, A1's `policy` row, A7's policy list and placement recognition, a verb tense in A10a's, and the development paragraph |
+| `CHANGELOG.md` | - | A10b entries under `[Unreleased]`, after A10a's |
+| `.github/workflows/ci.yml` | - | A10b section of the import check (no module loads DuckDB on import; with the extra, the lock-down refusing a file and reading a registered Arrow table, a refused `DROP` and an offline miss; without it, the extra named) and a wheel install with the `duckdb` extra; outside it, the extras map gains `duckdb`, and A1's and A7's assertions of the implemented and routed policies |

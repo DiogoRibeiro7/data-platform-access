@@ -1,4 +1,4 @@
-"""Policies are named exactly; the two implemented ones pass and the others are refused."""
+"""Policies are named exactly; the three implemented ones pass and the others are refused."""
 
 from __future__ import annotations
 
@@ -8,7 +8,9 @@ import pytest
 
 from data_platform_access.errors import PolicyNotSupported, PolicyRefused
 from data_platform_access.policy import (
+    CANONICAL_READS,
     DEFAULT_POLICY,
+    ROUTED_POLICIES,
     SUPPORTED_POLICIES,
     Policy,
     parse_policy,
@@ -16,7 +18,7 @@ from data_platform_access.policy import (
 )
 
 NAMES = ("offline", "canonical", "local", "preferred", "remote", "hybrid")
-UNSUPPORTED = (Policy.LOCAL, Policy.PREFERRED, Policy.REMOTE, Policy.HYBRID)
+UNSUPPORTED = (Policy.PREFERRED, Policy.REMOTE, Policy.HYBRID)
 
 
 def test_the_six_policies_of_adr_0006_are_defined() -> None:
@@ -25,9 +27,14 @@ def test_the_six_policies_of_adr_0006_are_defined() -> None:
     assert [policy.name for policy in Policy] == [name.upper() for name in NAMES]
 
 
-def test_offline_and_canonical_are_implemented_and_canonical_is_the_default() -> None:
-    assert {Policy.OFFLINE, Policy.CANONICAL} == SUPPORTED_POLICIES
+def test_offline_canonical_and_local_are_implemented_and_canonical_is_the_default() -> None:
+    assert {Policy.OFFLINE, Policy.CANONICAL, Policy.LOCAL} == SUPPORTED_POLICIES
     assert DEFAULT_POLICY is Policy.CANONICAL
+
+
+def test_local_reads_as_canonical_and_only_hybrid_is_refused_by_the_router() -> None:
+    assert {Policy.CANONICAL, Policy.LOCAL} == CANONICAL_READS
+    assert set(Policy) - ROUTED_POLICIES == {Policy.HYBRID}
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -55,7 +62,9 @@ def test_parsing_refuses_other_types(value: object) -> None:
         parse_policy(value)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("policy", [Policy.OFFLINE, Policy.CANONICAL, "offline", "canonical"])
+@pytest.mark.parametrize(
+    "policy", [Policy.OFFLINE, Policy.CANONICAL, Policy.LOCAL, "offline", "canonical", "local"]
+)
 def test_the_implemented_policies_are_returned_unchanged(policy: Policy | str) -> None:
     assert require_supported(policy) is Policy(policy)
 

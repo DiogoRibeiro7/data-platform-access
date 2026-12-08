@@ -188,7 +188,7 @@ jobs:
           assert required <= installed, sorted(required - installed)
           # No third-party HTTP client is installed: access declares none.
           assert not {"requests", "httpx", "aiohttp"} & installed
-          extras = {"pandas": {"pandas"}, "polars": {"polars"}}
+          extras = {"pandas": {"pandas"}, "polars": {"polars"}, "duckdb": {"duckdb"}}
           if extra == "plain":
               absent = set().union(*extras.values())
           else:
@@ -212,7 +212,7 @@ jobs:
 
               policies = ["offline", "canonical", "local", "preferred", "remote", "hybrid"]
               assert [policy.value for policy in Policy] == policies
-              assert SUPPORTED_POLICIES == {Policy.OFFLINE, Policy.CANONICAL}
+              assert SUPPORTED_POLICIES == {Policy.OFFLINE, Policy.CANONICAL, Policy.LOCAL}
               assert SCHEMA_VERSION == 2
               with tempfile.TemporaryDirectory() as directory:
                   cache = Cache(CacheConfig.from_env({"DATA_PLATFORM_CACHE_DIR": directory}))
@@ -485,8 +485,8 @@ jobs:
               from data_platform_access.router import Health, Router
               from data_platform_access.targets import Targets, reader_for
 
-              assert SUPPORTED_POLICIES == {Policy.OFFLINE, Policy.CANONICAL}
-              assert Policy.PREFERRED in ROUTED_POLICIES and Policy.LOCAL not in ROUTED_POLICIES
+              assert SUPPORTED_POLICIES == {Policy.OFFLINE, Policy.CANONICAL, Policy.LOCAL}
+              assert Policy.PREFERRED in ROUTED_POLICIES and Policy.HYBRID not in ROUTED_POLICIES
               spec = reader_for("s3", "parquet")
               assert spec is not None and spec.capability.value == "object-storage"
               assert Router(Targets({})).health("example-a") is Health.UNKNOWN
@@ -736,6 +736,74 @@ jobs:
 
           check_analytical()
 
+          # A10b federated queries: the duckdb extra. No module loads DuckDB at import time.
+          # With the extra, from the installed wheel: a connection opened as a query opens one
+          # is locked down, refuses a file, and still reads a registered Arrow table (ADR 0007's
+          # assumption); an offline client refuses a statement that is not one SELECT before
+          # anything is read, and a miss is NotInCache. Without it, a query names the extra.
+          def check_analytics():
+              import tempfile
+              from pathlib import Path
+
+              from dataexcept import DependencyError
+
+              from data_platform_access import analytics
+              from data_platform_access.analytics import DatasetRef, QueryLimits
+              from data_platform_access.client import DataClient
+              from data_platform_access.errors import NotInCache, QueryRefused
+              from data_platform_access.policy import CANONICAL_READS, Policy
+
+              assert "duckdb" not in loaded, "a module imported DuckDB eagerly"
+              assert CANONICAL_READS == {Policy.CANONICAL, Policy.LOCAL}
+              with tempfile.TemporaryDirectory() as directory:
+                  settings = {"DATA_PLATFORM_CACHE_DIR": directory, "DATA_PLATFORM_POLICY": "offline"}
+                  client = DataClient.from_env(settings)
+                  datasets = {"counts": DatasetRef("example.counts", "0" * 64)}
+                  if extra != "duckdb":
+                      try:
+                          client.analytics.query("SELECT * FROM counts", datasets=datasets)
+                      except DependencyError as error:
+                          assert "data-platform-access[duckdb]" in str(error), str(error)
+                      else:
+                          raise AssertionError("a query ran without the duckdb extra")
+                      return
+                  import duckdb
+
+                  config = analytics._config(QueryLimits(), "")
+                  connection = analytics._connector(duckdb, config)()
+                  try:
+                      found = dict(connection.execute("SELECT name, value FROM duckdb_settings()").fetchall())
+                      assert found["enable_external_access"] == "false", found
+                      assert found["lock_configuration"] == "true", found
+                      sentinel = Path(directory) / "sentinel.csv"
+                      sentinel.write_text("year", encoding="utf-8")
+                      try:
+                          connection.execute(f"SELECT * FROM read_csv('{sentinel.as_posix()}')")
+                      except duckdb.PermissionException:
+                          pass
+                      else:
+                          raise AssertionError("the locked-down connection read a file")
+                      connection.register("inputs", pyarrow.table({"year": [2024, 2025]}))
+                      assert connection.execute('SELECT sum(year) FROM "inputs"').fetchall() == [(4049,)]
+                  finally:
+                      connection.close()
+                  try:
+                      client.analytics.query("DROP VIEW counts", datasets=datasets)
+                  except QueryRefused as error:
+                      assert "DROP VIEW" not in str(error) and error.limit is None
+                  else:
+                      raise AssertionError("a DROP was run")
+                  try:
+                      client.analytics.query("SELECT * FROM counts", datasets=datasets)
+                  except NotInCache:
+                      pass
+                  else:
+                      raise AssertionError("an offline miss returned a table")
+                  print(f"duckdb {duckdb.__version__}: ADR 0007's assumption holds")
+
+
+          check_analytics()
+
           print(f"{extra}: checked {len(names) + 1} modules from {location}")
           PY
 
@@ -759,6 +827,13 @@ jobs:
           "$RUNNER_TEMP/polars/bin/python" -m pip install --quiet "$(ls dist/*.whl)[polars]"
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/polars/bin/python" -I import_check.py polars
+
+      - name: Install the wheel with the duckdb extra and import every module
+        run: |
+          python -m venv "$RUNNER_TEMP/duckdb"
+          "$RUNNER_TEMP/duckdb/bin/python" -m pip install --quiet "$(ls dist/*.whl)[duckdb]"
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/duckdb/bin/python" -I import_check.py duckdb
 
       - name: Upload the distributions
         if: matrix.python-version == '3.11'

@@ -1,15 +1,18 @@
 """Retrieval policies: every call names where it may read.
 
 A policy is chosen per call (or once per client) and never changes during the call. This
-version implements two:
+version implements three for every read:
 
 * ``offline`` reads the verified local cache only. A miss is :class:`~data_platform_access.
   errors.NotInCache`; no location is opened and no network client is built.
 * ``canonical`` (the default) reads the cache, then exactly one location: the accepted
   canonical archive, or for raw files the transport the caller selected. That location is
   opened only on a miss, and after a failure nothing else is tried.
+* ``local`` (A10b) reads exactly as ``canonical`` (:data:`CANONICAL_READS`), and a federated
+  query (:mod:`~data_platform_access.analytics`) under it runs in a locked-down local DuckDB.
+  Its records name ``local`` as their policy.
 
-The other four names are defined so that callers and records can name them, but they are
+The other three names are defined so that callers and records can name them, but they are
 refused with :class:`~data_platform_access.errors.PolicyNotSupported` - never lowered to a
 policy that is implemented. No policy contacts an original source provider.
 
@@ -20,7 +23,7 @@ through :mod:`~data_platform_access.router`, which implements two more (:data:`R
   by provider health and quota; it moves to the next one only after a location failed.
 * ``remote`` reads the cache, then the one location the caller names, and nothing else.
 
-``local`` and ``hybrid`` stay refused there too. Every other read keeps the two policies above.
+``hybrid`` stays refused there too. Every other read keeps the three policies above.
 """
 
 from __future__ import annotations
@@ -38,7 +41,7 @@ class Policy(StrEnum):
     CANONICAL = "canonical"
     """The cache, then the one canonical location (or the selected raw transport)."""
     LOCAL = "local"
-    """As ``canonical``, executing any query in local DuckDB (not implemented)."""
+    """As ``canonical``, executing any federated query in a locked-down local DuckDB."""
     PREFERRED = "preferred"
     """The cache, then any location with a matching receipt (not implemented)."""
     REMOTE = "remote"
@@ -49,10 +52,15 @@ class Policy(StrEnum):
 
 DEFAULT_POLICY = Policy.CANONICAL
 """The policy a client uses when none is given."""
-SUPPORTED_POLICIES = frozenset({Policy.OFFLINE, Policy.CANONICAL})
+SUPPORTED_POLICIES = frozenset({Policy.OFFLINE, Policy.CANONICAL, Policy.LOCAL})
 """The policies this version implements; every other one is refused."""
-ROUTED_POLICIES = frozenset({Policy.OFFLINE, Policy.CANONICAL, Policy.PREFERRED, Policy.REMOTE})
+ROUTED_POLICIES = frozenset(
+    {Policy.OFFLINE, Policy.CANONICAL, Policy.LOCAL, Policy.PREFERRED, Policy.REMOTE}
+)
 """The policies a read of a placement catalogue's table implements, through the router."""
+CANONICAL_READS = frozenset({Policy.CANONICAL, Policy.LOCAL})
+"""The policies that read the cache, then the one canonical location: ``local`` reads exactly as
+``canonical``, and differs only where a federated query runs."""
 
 
 def parse_policy(value: Policy | str) -> Policy:
@@ -95,8 +103,8 @@ def require_supported(value: Policy | str) -> Policy:
 def require_routed(value: Policy | str) -> Policy:
     """Return the policy named ``value`` if the router implements it for placement catalogues.
 
-    ``local`` and ``hybrid`` raise :class:`~data_platform_access.errors.PolicyNotSupported`,
-    before anything is read; they are never replaced by another policy.
+    ``hybrid`` raises :class:`~data_platform_access.errors.PolicyNotSupported`, before
+    anything is read; it is never replaced by another policy.
     """
     policy = parse_policy(value)
     if policy not in ROUTED_POLICIES:

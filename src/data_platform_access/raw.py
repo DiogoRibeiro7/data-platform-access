@@ -24,8 +24,9 @@ The rules, for both methods:
 * **One policy per call.** ``offline`` reads the cache only: a miss is
   :class:`~data_platform_access.errors.NotInCache`, and no transport is ever built.
   ``canonical`` reads the cache, then the selected transport, which is built only on a miss and
-  at most once per call; with no transport selected a miss is ``NotInCache``. Every other
-  policy is :class:`~data_platform_access.errors.PolicyNotSupported`, never lowered.
+  at most once per call; with no transport selected a miss is ``NotInCache``. ``local`` reads
+  exactly as ``canonical``. Every other policy is :class:`~data_platform_access.errors.
+  PolicyNotSupported`, never lowered.
 * **Contracts are checked before any request.** Every contract is read and validated first.
   ``contracts.raw`` keeps only a file's decoded registry path, so each file's ``url`` is read
   again from the same contract bytes and given to
@@ -91,7 +92,7 @@ from data_platform_access.errors import (
     VerificationFailed,
     shown,
 )
-from data_platform_access.policy import Policy, require_supported
+from data_platform_access.policy import CANONICAL_READS, Policy, require_supported
 from data_platform_access.result import RetrievalMetadata, Retrieved, Transport
 from data_platform_access.transports.registry import (
     BASE_URL,
@@ -407,7 +408,7 @@ class _Session:
     def fetch(self, sha256: str, size_bytes: int) -> CachedEntry:
         """Resolve one entry: the cache, then the transport on a miss under ``canonical``."""
         fetcher = None
-        if self.policy is Policy.CANONICAL and self.transport is not None:
+        if self.policy in CANONICAL_READS and self.transport is not None:
             fetcher = Fetcher(self.transport.location, lambda: self._open(sha256))
         return self.cache.resolve(
             EntryKind.RAW, sha256, size_bytes, policy=self.policy, fetcher=fetcher
@@ -452,7 +453,7 @@ class _Session:
         present = [pin for pin in pins if self._present(pin)]
         cached = {pin.sha256 for pin in present}
         missing = [pin for pin in pins if pin.sha256 not in cached]
-        if self.policy is Policy.CANONICAL and self.transport is not None:
+        if self.policy in CANONICAL_READS and self.transport is not None:
             self._check_limits(missing)
         sources: dict[str, tuple[Path, str]] = {}
         for pin in (*present, *missing):

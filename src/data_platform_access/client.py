@@ -29,9 +29,10 @@ The rules, for every call:
   one location, the :class:`ArchiveLocation` the client was given (a local archive directory,
   or the R2 archive through data-platform-connectors' ``curated-read`` role), opened only when
   a read misses the cache or a discovery lists the archive, at most once per call. Without an
-  archive, a miss is ``NotInCache``. Every other policy raises
-  :class:`~data_platform_access.errors.PolicyNotSupported`, never lowered. Nothing switches
-  to another location after a failure.
+  archive, a miss is ``NotInCache``. ``local`` reads exactly as ``canonical``; it differs only
+  where a federated query runs (A10b, ``client.analytics``, :mod:`~data_platform_access.
+  analytics`). Every other policy raises :class:`~data_platform_access.errors.
+  PolicyNotSupported`, never lowered. Nothing switches to another location after a failure.
 * **Every read is verified.** Catalogues and tables go through A1's
   :class:`~data_platform_access.cache.Cache`: re-hashed on every read, fetched with their
   declared length checked against the pin and their bytes against the SHA-256 before they are
@@ -150,6 +151,7 @@ from data_platform_access.placements import (
     PlacementError,
 )
 from data_platform_access.policy import (
+    CANONICAL_READS,
     DEFAULT_POLICY,
     ROUTED_POLICIES,
     Policy,
@@ -170,11 +172,15 @@ from data_platform_access.targets import (
 )
 
 if TYPE_CHECKING:
+    # A10b federated queries: the type of DataClient.analytics, whose module imports this
+    # one.
+    from data_platform_access.analytics import Analytics
+
     # A9 document reads: the type of DataClient.documents, whose module imports this one.
     from data_platform_access.documents import Documents
 
 POLICY_VARIABLE = "DATA_PLATFORM_POLICY"
-"""The client's policy: ``offline`` or ``canonical`` (the default)."""
+"""The client's policy: ``offline``, ``canonical`` (the default) or ``local``."""
 ARCHIVE_VARIABLE = "DATA_PLATFORM_ARCHIVE"
 """The curated archive: ``local`` (with :data:`ARCHIVE_ROOT_VARIABLE`) or ``r2``; unset, none."""
 ARCHIVE_ROOT_VARIABLE = "DATA_PLATFORM_ARCHIVE_ROOT"
@@ -198,7 +204,7 @@ _CATALOGUES = (
     (EntryKind.CATALOGUE_V2, GENERIC_CATALOG_PREFIX),
     (EntryKind.CATALOGUE_V3, PARTITION_PREFIX),
 )
-_PROBED = (Policy.CANONICAL, Policy.PREFERRED, Policy.REMOTE)
+_PROBED = (Policy.CANONICAL, Policy.LOCAL, Policy.PREFERRED, Policy.REMOTE)
 """The policies under which a client with a router looks for a placement catalogue in the
 archive."""
 _CACHE_ONLY = Router(Targets({}))
@@ -559,8 +565,8 @@ class _Session:
     """One call's reads: the verified cache, then the archive, opened at most once.
 
     A ``routed`` session reads a placement catalogue and its base under the router's policies
-    (A7): the archive under ``canonical``, ``preferred`` and ``remote``, the cache alone under
-    ``offline``.
+    (A7): the archive under ``canonical``, ``local``, ``preferred`` and ``remote``, the cache
+    alone under ``offline``. ``local`` reads exactly as ``canonical``.
     """
 
     def __init__(
@@ -568,7 +574,7 @@ class _Session:
     ) -> None:
         self.cache = client.cache
         self.policy = policy
-        reads_archive = policy is Policy.CANONICAL or (routed and policy is not Policy.OFFLINE)
+        reads_archive = policy in CANONICAL_READS or (routed and policy is not Policy.OFFLINE)
         self.location = client.archive if reads_archive else None
         """The archive this call may open; ``None`` under ``offline`` or without one."""
         self.routed = routed
@@ -893,6 +899,18 @@ class DataClient:
     def relational(self) -> Relational:
         """Tables read as from SQL, verified (A8): ``select``, through the same router."""
         return self._relational
+
+    @property
+    def analytics(self) -> Analytics:
+        """Federated queries over pinned datasets, read through this client (A10b).
+
+        Each query reads its datasets with :meth:`load` and runs one SELECT over them in a
+        locked-down local DuckDB (:mod:`~data_platform_access.analytics`, the ``duckdb`` extra,
+        imported only when a query runs).
+        """
+        from data_platform_access.analytics import Analytics
+
+        return Analytics(self)
 
     @property
     def archive(self) -> ArchiveLocation | None:
@@ -1444,7 +1462,7 @@ class DataClient:
         ``output="path"`` returns the verified cache file itself and takes neither. The
         arguments, and the output's extra, are checked before anything is read; the columns
         and the size before the table is fetched. A placement catalogue's table (``version``
-        its identity) is read through the router, under ``offline``, ``canonical``,
+        its identity) is read through the router, under ``offline``, ``canonical``, ``local``,
         ``preferred`` or ``remote``; ``provider`` names the one location ``remote`` reads, and
         is given under ``remote`` only.
         """

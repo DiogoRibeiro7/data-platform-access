@@ -12,12 +12,13 @@ acquires data from a provider, which is the pipelines' job.
 There is no silent upstream fallback. Every call runs under one explicit retrieval policy that
 names where it may read: `offline` reads the verified cache only and never builds a network
 client, and `canonical` reads the cache, then exactly one location: the accepted canonical
-archive, or for raw files the transport the caller selected. No policy contacts an original
-source provider or switches to another location after a failure. There is no silent version
-substitution either: a version is a full SHA-256 identity, never "latest", a pin that disagrees
-with its catalogue fails, and another version is never tried. Offline reads come from a verified
-cache: entries are content-addressed, re-hashed when read and written atomically, and a corrupt
-entry fails the read instead of being fetched again.
+archive, or for raw files the transport the caller selected. `local` reads exactly as
+`canonical`, and runs a federated query in a locked-down local DuckDB. No policy contacts an
+original source provider or switches to another location after a failure. There is no silent
+version substitution either: a version is a full SHA-256 identity, never "latest", a pin that
+disagrees with its catalogue fails, and another version is never tried. Offline reads come from
+a verified cache: entries are content-addressed, re-hashed when read and written atomically, and
+a corrupt entry fails the read instead of being fetched again.
 
 Parts of the code are being extracted from
 [`data-platform-lab`](https://github.com/DiogoRibeiro7/data-platform-lab) without its Git history,
@@ -25,9 +26,10 @@ one pull request per area ([below](#modules)); [PROVENANCE.md](PROVENANCE.md) li
 commit, the original path of every file and what changed. The cache, the policies, results
 and errors (A1), the registry transport (A2), the contracts (A3), the client (A4), the
 raw-file facade (A5), partitioned tables (A6), placements, targets and the router (A7),
-content hashes for serving copies (A7b), and verified reads of serving copies in TiDB and MySQL
-(A8), in MongoDB (A9) and in DuckDB and MotherDuck (A10a) are here; the subsections still marked
-"Planned" have not arrived. Its design and the migration it
+content hashes for serving copies (A7b), verified reads of serving copies in TiDB and MySQL
+(A8), in MongoDB (A9) and in DuckDB and MotherDuck (A10a), and federated queries with the
+`local` policy (A10b) are here; the subsections still marked "Planned" have not arrived.
+Its design and the migration it
 belongs to are described in the
 [data-platform-lab architecture records](https://github.com/DiogoRibeiro7/data-platform-lab/tree/main/docs/architecture),
 the retrieval policies and the cache in
@@ -40,7 +42,7 @@ the retrieval policies and the cache in
 | `data-platform-core` | the Python standard library only |
 | `data-platform-connectors` | core and DataExcept; each driver only in its own modules, as an optional extra |
 | `data-platform-lakehouse` | core, connectors |
-| `data-platform-access` (this) | core, connectors, lakehouse, DataExcept and pyarrow; pandas and polars only in their own modules, as optional extras |
+| `data-platform-access` (this) | core, connectors, lakehouse, DataExcept and pyarrow; pandas, polars and DuckDB only in their own modules, as optional extras |
 | `data-platform-pipelines` | core, connectors, lakehouse, access |
 
 Access never imports `data_platform_pipelines`, the private deployment repository
@@ -68,14 +70,15 @@ as this package, which
 | `pandas` | `pandas` >=2.2,<4.0 | results as pandas DataFrames |
 | `polars` | `polars` >=1.0,<3.0 | results as polars DataFrames |
 | `mysql` | `pymysql` >=1.1,<2.0 (locked at 1.2.4), the driver of connectors' `mysql` extra | reading serving copies in TiDB or MySQL (A8, `relational`) |
-| `duckdb` | `duckdb` >=2.0.1,<3.0 (what connectors' `duckdb` extra installs) | reading analytical serving copies, in a local DuckDB file or MotherDuck (A10a) |
+| `duckdb` | `duckdb` >=2.0.1,<3.0 (what connectors' `duckdb` extra installs) | reading analytical serving copies, in a local DuckDB file or MotherDuck (A10a); federated queries in a locked-down local DuckDB (A10b) |
 | `mongodb` | `pymongo` >=4.10,<5.0 (connectors' constraint for its `mongodb` extra) | reading MongoDB serving copies (A9) |
 
 There are five extras. `pandas` and `polars`, declared with the first modules, return results
 as data frames. `mysql` (A8), `mongodb` (A9) and `duckdb` (A10a) install the drivers of serving
 copies, with the constraints of connectors' extras of the same names; access never imports a
-driver itself, as connectors import it when a reader first opens a copy. Each module's extra is
-listed with its module.
+driver itself to read a copy, as connectors import it when a reader first opens a copy. The
+`duckdb` extra also runs federated queries (A10b): `analytics` is the one module that imports
+DuckDB itself, when a query runs. Each module's extra is listed with its module.
 
 ## Modules
 
@@ -91,7 +94,7 @@ which the client and the raw facade build.
 
 | Module | Contents | Extra |
 |---|---|---|
-| `data_platform_access.policy` | `Policy`, with the six names of ADR 0006 (`offline`, `canonical`, `local`, `preferred`, `remote`, `hybrid`); `parse_policy` accepts the exact names only, and `require_supported` passes `offline` and `canonical` and refuses the other four with `PolicyNotSupported`, never lowering them to another policy | none |
+| `data_platform_access.policy` | `Policy`, with the six names of ADR 0006 (`offline`, `canonical`, `local`, `preferred`, `remote`, `hybrid`); `parse_policy` accepts the exact names only, and `require_supported` passes `offline` and `canonical` (and `local`, since A10b) and refuses the others with `PolicyNotSupported`, never lowering them to another policy | none |
 | `data_platform_access.cache` | `CacheConfig` (the two directories, the limits, `from_env`) and `Cache`: `lookup` and `store` (the primitives), `resolve` (the cache, then one `Fetcher` under the policy), `usage`, `verify`, `invalidate` and `stats` (hits, misses, bytes fetched) | none |
 | `data_platform_access.result` | `Retrieved[T]` and `RetrievalMetadata` (schema version 1; version 2, from A7b, for rows verified by their content hash): the resolved version, provider, role, transport and policy of every result, whether it came from the cache, and that it was verified; `describe()` gives JSON, frozen in `tests/golden/retrieval-metadata-v1.json` and `retrieval-metadata-v2.json` | none |
 | `data_platform_access.errors` | `AccessError` (a `ValueError`) and `NotInCache`, `VerificationFailed`, `PolicyRefused`, `PolicyNotSupported` (a `PolicyRefused`) and `ResolutionError`: each names the policy and the locations tried, keeps the lower layer's error as `__cause__`, and has a sanitised message | none |
@@ -665,10 +668,12 @@ example-a (canonical, s3/parquet)`), and the metadata by its provider ID and rol
   error reading it, or bytes that do not verify); never to another version, the archive's copy or
   the registry. A refusal of the client's own (least privilege, the cache's limits) stops it.
 - `remote`: the cache, then only the location the call names with `provider=`.
-- `local` and `hybrid`: `PolicyNotSupported`, never replaced by another policy.
+- `local` (A10b): exactly as `canonical`.
+- `hybrid`: `PolicyNotSupported`, never replaced by another policy.
 
 A version is recognised as a placement catalogue when the cache holds it as one or, for a client
-with a router and an archive, under `canonical`, `preferred` and `remote`, when the archive does:
+with a router and an archive, under `canonical`, `local`, `preferred` and `remote`, when the
+archive does:
 one read of `catalog/v4/<sha256>.json`, skipped for a version the cache holds as another
 catalogue, and an archive without it means a v1 or v2 version, read exactly as before through the
 store already opened. The placement catalogue and its base are read from the cache, then the
@@ -1192,7 +1197,7 @@ catalogue identity, the canonical content hash, the table name and the row count
 registers the `RowReader` of `duckdb`/`table` locations with A7's `register_reader` when it is
 imported, and nothing else: there is no new client verb. The client reaches it through `load` and
 `stream` under `remote` (with `provider=`) and `preferred`, as A7b reads any serving copy of rows,
-and A10b's `analytics.query` will reach it through `load`.
+and A10b's `analytics.query` reaches it through `load`.
 
 | Module | Contents | Extra |
 |---|---|---|
@@ -1306,6 +1311,200 @@ ledger content mismatch are each `VerificationFailed` under `remote` (the last t
 is read), and `preferred` moves on to P1; the reader's connection is read-only and loads no
 extension.
 
+### A10b: federated queries
+
+One `SELECT` over pinned datasets, in a locked-down local DuckDB
+([ADR 0007](https://github.com/DiogoRibeiro7/data-platform-lab/blob/main/docs/architecture/adr/0007-federated-query-sandbox.md),
+phase 1), and the `local` policy. `client.analytics.query` reads every dataset it names through
+the client, exactly as `load` reads it (verified, from the cache or the location the policy
+allows, a serving copy of rows included), registers each as an Arrow table under its alias, and
+runs the statement in a fresh in-memory DuckDB connection whose external access is off and whose
+configuration is locked. Nothing is pushed down to a remote engine (phase 2), and `hybrid` stays
+refused.
+
+| Module | Contents | Extra |
+|---|---|---|
+| `data_platform_access.analytics` | `Analytics` (as `client.analytics`), with `query(sql, *, datasets, limits=QueryLimits(), policy=None) -> Retrieved[pa.Table]` and `client`; `DatasetRef(dataset, version, columns=(), provider=None)` (frozen; `key`); `QueryLimits` (frozen, keyword-only) and `DEFAULT_LIMITS`; `ALIAS`, `LOCKED_DOWN`, `QUERY_NODES`, `TABLE_FUNCTIONS`, `REFUSED_FUNCTIONS`, `EXTRA` | `duckdb` |
+| `data_platform_access.errors` | A10b lines: `QueryRefused` (an `AccessError`), with `limit`, the `QueryLimits` field exceeded, or `None` when a rule refused the statement | none |
+| `data_platform_access.policy` | A10b lines: `local` in `SUPPORTED_POLICIES` and `ROUTED_POLICIES`; `CANONICAL_READS` (`canonical`, `local`) | none |
+| `data_platform_access.client` | A10b lines: `DataClient.analytics`; every read under `local` is the read under `canonical` | none |
+| `data_platform_access.router`, `raw`, `cache`, `serving` | A10b lines: `local` reads the canonical location (or the selected raw transport) as `canonical` does, and never a serving copy | none |
+
+#### Federated queries
+
+```python
+from data_platform_access.analytics import DatasetRef, QueryLimits
+from data_platform_access.client import DataClient
+
+client = DataClient.from_env(policy="local")
+version = "<the catalogue's full SHA-256>"
+result = client.analytics.query(
+    """
+    SELECT a.area_code, a.pay_year,
+           a.weekly_pay_gbp - g.median_area_weekly_pay_gbp AS above_median_gbp
+    FROM authorities AS a
+    JOIN geography AS g ON g.pay_year = a.pay_year AND g.geography = 'Local Authority District'
+    """,
+    datasets={
+        "authorities": DatasetRef("ons-pay.local_authority_yoy", version),
+        "geography": DatasetRef(
+            "ons-pay.geography_year",
+            version,
+            columns=("geography", "pay_year", "median_area_weekly_pay_gbp"),
+        ),
+    },
+    limits=QueryLimits(max_result_rows=10_000, timeout_seconds=10),
+)
+result.value  # a pyarrow.Table
+result.records  # the RetrievalMetadata of each alias's input, in the order of `datasets`
+```
+
+Each alias is a lowercase SQL identifier (`[a-z_][a-z0-9_]{0,62}`), registered with DuckDB's
+`register` and never interpolated into SQL; quote it in the SQL when it is a keyword. A
+`DatasetRef` is what `load` takes: the dataset, its version (a full SHA-256, of a v1, v2 or
+placement catalogue), the columns to project (all when empty) and, under `remote` only, the
+provider of the one location to read. The steps, in order:
+
+1. The arguments, then the policy: `hybrid` is `PolicyNotSupported` before anything is opened.
+   Without the `duckdb` extra, `dataexcept.DependencyError` names it, and nothing is read.
+2. A fresh in-memory DuckDB, opened with the lock-down below, and its configuration locked at
+   once. The settings are read back; a connection that is not locked down is refused.
+3. **The statement check**, before any dataset is read: exactly one statement of type `SELECT`
+   (a `WITH` is one), by DuckDB's own parser (connectors' `AnalyticalEngine.statement_types`),
+   then its parse tree (DuckDB's `json_serialize_sql`; one it cannot serialise is refused):
+   only `SELECT` query nodes, set operations and (recursive) CTEs; no relation but the query's
+   aliases and its own CTEs, unqualified, and no CTE named like a relation of DuckDB's
+   catalogue; no table function but `range`, `generate_series`, `unnest`, `json_each` and
+   `json_tree`; no `current_setting` or `getenv`.
+4. **The inputs' limits from the pins**, before any table is fetched: every input's catalogue
+   entry is read verified, as `load` reads it, and the declared rows and Parquet sizes, summed,
+   are checked against `max_input_rows` and `max_input_bytes`. Unknown columns are refused here.
+5. **The reads**: one `load` per distinct `(dataset, version, provider)`, under the query's
+   policy, with the union of the columns its aliases need. A dataset named by several aliases is
+   fetched once, and each alias sees only its own columns. The tables read are checked against
+   the same limits again (rows, and Arrow bytes).
+6. **Registration** of each table under its alias, read back by its quoted name.
+7. **Execution** with a wall-time limit (a timer interrupts the connection), streaming at most
+   `max_result_rows + 1` rows: more is refused, never truncated.
+8. The connection is closed, and its temporary directory removed, whatever happened.
+
+**The lock-down.** Every connection is opened with these settings, before anything is registered
+or any of the caller's SQL reaches it, then `SET lock_configuration = true`:
+
+| Setting | Value |
+|---|---|
+| `enable_external_access` | `false`: no file, URL, database or extension is opened |
+| `autoinstall_known_extensions`, `autoload_known_extensions` | `false` |
+| `allow_community_extensions`, `allow_unsigned_extensions` | `false` |
+| `allow_persistent_secrets` | `false` (`duckdb_secrets()` is empty) |
+| `python_enable_replacements` | `false`: no Python variable is read as a table |
+| `memory_limit`, `threads`, `max_temp_directory_size` | from `QueryLimits` |
+| `temp_directory` | empty (no spilling) unless `max_temp_bytes` allows it: then a private directory made for the query (`tempfile.mkdtemp`) and removed after it |
+
+The lock-down is the boundary: with external access off DuckDB refuses every file, URL, glob,
+`ATTACH` of a file, `COPY`, `EXPORT`, `IMPORT`, `INSTALL` and `LOAD` of an extension that is
+not built in, whether or not the statement check saw it coming, and with the configuration locked
+no `SET`, `RESET` or `PRAGMA` can change a setting back. Both are tested on their own, without
+the statement check.
+
+**Limits** (`QueryLimits`, frozen; exceeding one raises `QueryRefused` with `limit` set):
+
+| Limit | Default | Checked |
+|---|---|---|
+| `max_input_rows` | 2,000,000 | every input together: the pins before any fetch, then the tables read |
+| `max_input_bytes` | 256 MiB | every input together: the pinned Parquet sizes before any fetch, then the Arrow tables |
+| `max_result_rows` | 100,000 | at most one more row is fetched; over the limit nothing is returned |
+| `memory_limit` | 256 MiB | DuckDB's `memory_limit` |
+| `threads` | 2 | DuckDB's `threads` |
+| `max_temp_bytes` | 0 (no temporary disk) | DuckDB's `max_temp_directory_size` |
+| `timeout_seconds` | 30 | the statement's wall time |
+
+**Policies.** `local` reads exactly as `canonical`: the cache, then the one canonical location
+(the archive, a placement catalogue's canonical location, or for raw files the selected
+transport), opened only on a miss, and nothing after a failure. Its records name `local` as
+their policy. Every client read takes it (`load`, `stream`, discovery, partitions, raw files,
+A8's `relational.select` and A9's `documents.find`), and `client.analytics.query` reads under
+it before running the query locally.
+`offline`, `canonical`, `preferred` and `remote` work in a query exactly as they do for `load`
+(so `preferred` and `remote` may read a serving copy of rows through its registered
+`RowReader`). `hybrid`, several named locations in one query, needs explicit authorisation and
+is phase 2: it is `PolicyNotSupported` everywhere, never replaced. `verify_placements` keeps
+`offline` and `canonical` only.
+
+**What is refused**, each with `QueryRefused` before any dataset is read or the statement runs,
+and a message that names the rule or the statement's type, never the SQL text, a path, a host or
+a value:
+
+- more than one statement, or none;
+- `INSERT`, `UPDATE`, `DELETE`, `CREATE` (tables, views, macros, secrets), `DROP`, `ALTER`,
+  `COPY`, `EXPORT`, `IMPORT`, `ATTACH` (`':memory:'` included), `DETACH`, `USE`, `INSTALL`,
+  `LOAD`, `SET`, `RESET`, `PRAGMA`, `CALL`, `CHECKPOINT`, `VACUUM`, `EXPLAIN`, `PREPARE`,
+  transactions, `PIVOT` statements and `UPDATE EXTENSIONS`; `SET` inside a CTE (a parser error)
+  and `INSERT`, `UPDATE` or `DELETE` inside a CTE;
+- reading a file or URL: `read_csv`, `read_parquet`, `read_json`, `read_text`, `read_blob`,
+  `glob`, a quoted path (`'file.parquet'`, a replacement scan), `https://` and `s3://` paths,
+  in a CTE or a subquery as well;
+- `current_setting(...)` and `getenv(...)`; `duckdb_settings()`, `duckdb_secrets()`,
+  `duckdb_extensions()`, `pg_settings` and every other relation of DuckDB's catalogue
+  (`information_schema`, `pg_catalog`, `duckdb_*` views), a CTE that takes one of their names
+  (which DuckDB would otherwise resolve to the catalogue from a CTE defined before it), and any
+  qualified name;
+- `SHOW`, `DESCRIBE`, `SUMMARIZE`, and table functions such as `query`, `query_table`,
+  `histogram`, `arrow_scan` and `checkpoint`;
+- a recursive CTE past `timeout_seconds`, a cross join past `max_result_rows`, and memory or
+  temporary disk past their limits (the `limit` named).
+
+What the settings expose, and why it is refused rather than neutralised: under the lock-down
+`current_setting`, `duckdb_settings()`, `pg_settings` and `SHOW` still show `secret_directory`
+(under the user's home directory), `allowed_paths` (the working directory, which DuckDB fills in
+itself) and the time zone, none of which a startup option can blank. `duckdb_secrets()` is empty
+(no persistent secrets, and `CREATE SECRET` is refused), and `getenv` does not exist in DuckDB's
+Python build; both are refused anyway. An error DuckDB raises while the statement runs is named
+by its category and class only (connectors' `sanitise`), never its message, which may quote the
+SQL or a path.
+
+#### ADR 0007 status
+
+ADR 0007's open assumption, that a registered Arrow table stays queryable after
+`enable_external_access=false` and `lock_configuration=true`, **holds** on DuckDB 2.0.1 (the
+version this package locks): verified by
+`tests/test_analytics.py::test_adr_0007_a_registered_arrow_table_stays_queryable_under_the_lock_down`,
+and from the installed wheel with the `duckdb` extra on every CI run. The ADR lives in the lab and
+is not edited here.
+
+**What it guarantees**, each tested in [`tests/test_analytics.py`](tests/test_analytics.py),
+[`tests/test_local_policy.py`](tests/test_local_policy.py) and
+[`tests/acceptance/test_scenario_f.py`](tests/acceptance/test_scenario_f.py), with sockets
+blocked:
+
+- **Lock-down first.** A recording stand-in for the `duckdb` module shows the connection opened
+  with every setting above, the lock as the first statement, the settings read back, the
+  statement checked, and only then any table registered or the statement run.
+- **The lock-down alone** refuses files, URLs, `ATTACH`, `COPY`, `EXPORT`, `IMPORT`,
+  `INSTALL` and `LOAD` (a sentinel file's access time unchanged, no file written), and no
+  setting can be changed back.
+- **Check before anything.** Every refused statement above reads no archive object, registers
+  nothing, runs nothing and closes the connection; every relation of DuckDB's catalogue and every
+  table function or table macro but the allowed ones is refused.
+- **Limits before any fetch.** Over `max_input_rows` or `max_input_bytes` only the catalogue is
+  read; a table that holds more than its pin declares is refused before it is registered.
+- **No double fetch.** Aliases of one dataset share one `load` and one archive read.
+- **Closed on failure.** After a refused statement, an input limit, a missing table, a binder
+  error, the result limit and a timeout, the connection is closed.
+- **`hybrid` is never replaced**, and nothing is opened or read for it.
+- **`local` is `canonical`.** The same archive objects in the same order, equal values, records
+  that differ in their policy only, for every client read (A8's and A9's included), partitions,
+  raw files and the router.
+
+**Scenario F** (offline part, [`tests/acceptance/test_scenario_f.py`](tests/acceptance/test_scenario_f.py)):
+under `local`, the curated fixture archive's local-authority pay is joined with the median pay of
+its geography for the same year; the rows and each input's record (in alias order) are the
+expected ones, and the second run reads both inputs from the cache. Under `preferred` a table read
+from a serving copy of rows (A7b's fake `RowReader` at P2) is joined with one read from its
+canonical Parquet at P1, with version 2 metadata for the first; under `remote` each input names
+its provider. The network guard is active and blocks nothing. The hosted pair (R2 and Neon) is a
+later, authorised run.
+
 ## Installation
 
 Releases are annotated Git tags `vX.Y.Z` on `main`; there is no PyPI release
@@ -1345,7 +1544,7 @@ poetry run pytest -q
 No test needs credentials, network access or a running service. CI runs the checks on Python
 3.11 to 3.14 on Linux and on Windows at both ends of that range, builds the wheel and sdist, and
 imports every module from the wheel in a clean environment, once without extras and once with
-each of `pandas` and `polars`. A gitleaks scan checks every change for secrets.
+each of `pandas`, `polars` and `duckdb`. A gitleaks scan checks every change for secrets.
 
 ## Licence
 

@@ -401,7 +401,7 @@ def test_check_limits_alone_refuses_before_a_reader_is_built(served: Served) -> 
                 check_limits(placement, serving, policy="preferred", **{name: value})  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("policy", ["offline", "canonical"])
+@pytest.mark.parametrize("policy", ["offline", "canonical", "local"])
 def test_a_serving_copy_is_read_only_under_preferred_or_remote(served: Served, policy: str) -> None:
     reader = _reader(served)
     with pytest.raises(PolicyRefused, match="read only under preferred or remote") as raised:
@@ -409,7 +409,7 @@ def test_a_serving_copy_is_read_only_under_preferred_or_remote(served: Served, p
     assert raised.value.policy == policy and reader.calls == []
 
 
-@pytest.mark.parametrize("policy", ["local", "hybrid"])
+@pytest.mark.parametrize("policy", ["hybrid"])
 def test_unsupported_policies_are_refused_not_replaced(served: Served, policy: str) -> None:
     reader = _reader(served)
     with pytest.raises(PolicyNotSupported):

@@ -68,7 +68,7 @@ MAX_SERVING_ROWS = 2_000_000
 """The most rows read from a serving copy: the lakehouse catalogue's own bound on a table."""
 SERVING_POLICIES = frozenset({Policy.PREFERRED, Policy.REMOTE})
 """The policies under which a serving copy may be read: ``offline`` reads the cache only, and
-``canonical`` the canonical location, which is always the Parquet artifact."""
+``canonical`` and ``local`` the canonical location, which is always the Parquet artifact."""
 ARROW_TYPES: dict[str, Any] = {
     "VARCHAR": pa.string(),
     "BIGINT": pa.int64(),
@@ -214,7 +214,7 @@ def check_limits(
     if selected not in SERVING_POLICIES:
         raise PolicyRefused(
             f"{subject} is a serving copy, read only under preferred or remote: offline reads "
-            "the cache only, and canonical the canonical location. Nothing was read.",
+            "the cache only, and canonical and local the canonical location. Nothing was read.",
             policy=selected,
             locations=tried,
         )

@@ -56,7 +56,8 @@ DATASET = "example"
 ALPHA = b"year,value\n2024,1\n"
 BETA = b"year,value\n2025,2\n2026,3\n"
 GAMMA = b"id,name\n1,example\n"
-UNSUPPORTED = (Policy.LOCAL, Policy.PREFERRED, Policy.REMOTE, Policy.HYBRID)
+UNSUPPORTED = (Policy.PREFERRED, Policy.REMOTE, Policy.HYBRID)
+"""Policies raw reads refuse; ``local`` reads as ``canonical`` (A10b)."""
 
 
 def _sha(payload: bytes) -> str:
