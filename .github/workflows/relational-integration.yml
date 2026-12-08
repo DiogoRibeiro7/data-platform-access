@@ -1,0 +1,96 @@
+name: Relational integration
+
+# Scenario B against a real MySQL server (A8): a mysql:8.4 service container on this runner. A
+# fixture table is published with connectors' writer path, and access reads it under remote
+# through a tidb:reader target, as a reader identity that holds SELECT only on one database
+# (tests/integration/test_mysql_service.py, skipped everywhere else).
+#
+# No secret is used: every password below is a throwaway literal for this container, which
+# exists only for the job. TLS is off only because the server is this machine; connectors' TiDB
+# settings allow TIDB_SSL_VERIFY_CERT/IDENTITY=false for a loopback host only.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relational-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mysql:
+    name: MySQL 8.4 service (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: example-root-password
+          MYSQL_DATABASE: dpl_example
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping --host=127.0.0.1 --user=root --password=example-root-password"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DATA_PLATFORM_ACCESS_MYSQL_SERVICE: "1"
+      TIDB_HOST: "127.0.0.1"
+      TIDB_PORT: "3306"
+      TIDB_DATABASE: dpl_example
+      TIDB_SSL_VERIFY_CERT: "false"
+      TIDB_SSL_VERIFY_IDENTITY: "false"
+      TIDB_WRITER_USER: dpl_writer
+      TIDB_WRITER_PASSWORD: example-writer-password
+      TIDB_READER_USER: dpl_reader
+      TIDB_READER_PASSWORD: example-reader-password
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Poetry
+        run: pipx install poetry==2.5.1
+
+      - name: Configure Poetry in-project venv
+        run: poetry config virtualenvs.in-project true
+
+      - name: Install locked dependencies with the mysql extra
+        run: |
+          poetry check --lock
+          poetry sync --extras mysql --no-interaction
+          git diff --exit-code -- poetry.lock
+
+      - name: Create the writer identity and the reader identity (SELECT only)
+        env:
+          CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          docker exec "$CONTAINER" mysql --user=root --password=example-root-password --execute="
+            CREATE USER '$TIDB_WRITER_USER'@'%' IDENTIFIED BY '$TIDB_WRITER_PASSWORD';
+            GRANT SELECT, INSERT, CREATE, ALTER, INDEX ON $TIDB_DATABASE.* TO '$TIDB_WRITER_USER'@'%';
+            CREATE USER '$TIDB_READER_USER'@'%' IDENTIFIED BY '$TIDB_READER_PASSWORD';
+            GRANT SELECT ON $TIDB_DATABASE.* TO '$TIDB_READER_USER'@'%';"
+          # MySQL 8.4 authenticates with caching_sha2_password. One login over the server's own
+          # socket caches each password, so that PyMySQL then logs in over TCP without TLS or an
+          # RSA key exchange (which would need the cryptography package).
+          docker exec "$CONTAINER" mysql --user="$TIDB_WRITER_USER" --password="$TIDB_WRITER_PASSWORD" --execute="SELECT 1" "$TIDB_DATABASE"
+          docker exec "$CONTAINER" mysql --user="$TIDB_READER_USER" --password="$TIDB_READER_PASSWORD" --execute="SELECT 1" "$TIDB_DATABASE"
+
+      - name: Publish with connectors and read with access under remote
+        run: |
+          poetry run pytest -q -rs -m mysql_service tests/integration | tee "$RUNNER_TEMP/pytest.txt"
+          # The test ran: it was neither skipped nor deselected.
+          grep -q "^1 passed" "$RUNNER_TEMP/pytest.txt"

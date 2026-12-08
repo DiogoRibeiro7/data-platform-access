@@ -26,6 +26,10 @@ pyarrow = ">=17.0.0"
 # (tests/test_dependency_boundary.py).
 pandas = { version = ">=2.2,<4.0", optional = true }
 polars = { version = ">=1.0,<3.0", optional = true }
+# A8: the driver of connectors' mysql extra, with its constraint; the lock keeps 1.2.4, the
+# version in the lab's and connectors' locks. Access never imports it: connectors'
+# pymysql_connector does, when the relational reader first connects.
+pymysql = { version = ">=1.1,<2.0", optional = true }
 # A10a: the reader of analytical serving copies (a local DuckDB file, MotherDuck) opens them
 # through connectors' analytical engine, which imports DuckDB. Exactly what connectors' duckdb
 # extra installs, with its constraint; Poetry's extras cannot name another package's extra.
@@ -37,6 +41,7 @@ pymongo = { version = ">=4.10,<5.0", optional = true }
 [tool.poetry.extras]
 pandas = ["pandas"]
 polars = ["polars"]
+mysql = ["pymysql"]
 duckdb = ["duckdb"]
 mongodb = ["pymongo"]
 
