@@ -171,7 +171,12 @@ from data_platform_access.targets import (
 )
 
 if TYPE_CHECKING:
+    # A10b federated queries: the type of DataClient.analytics, whose module imports this
+    # one.
     from data_platform_access.analytics import Analytics
+
+    # A9 document reads: the type of DataClient.documents, whose module imports this one.
+    from data_platform_access.documents import Documents
 
 POLICY_VARIABLE = "DATA_PLATFORM_POLICY"
 """The client's policy: ``offline``, ``canonical`` (the default) or ``local``."""
@@ -919,6 +924,18 @@ class DataClient:
     def router(self) -> Router | None:
         """The router of placement catalogues' tables, or ``None`` (the cache only)."""
         return self._router
+
+    # A9 document reads.
+    @property
+    def documents(self) -> Documents:
+        """Pages of pinned tables' documents, verified (:mod:`~data_platform_access.documents`).
+
+        The module is imported on first use, which registers the reader of MongoDB serving
+        copies (``mongodb``/``documents`` locations) for ``load`` and ``stream`` as well.
+        """
+        from data_platform_access.documents import Documents
+
+        return Documents(self)
 
     def _session(self, policy: Policy | str | None) -> _Session:
         return _Session(self, require_supported(self._policy if policy is None else policy))

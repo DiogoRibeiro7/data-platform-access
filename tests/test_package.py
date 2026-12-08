@@ -126,7 +126,10 @@ def test_the_distribution_offers_the_pandas_and_polars_extras() -> None:
     assert _requirement("pandas") == 'pandas (>=2.2,<4.0) ; extra == "pandas"'
     assert _requirement("polars") == 'polars (>=1.0,<3.0) ; extra == "polars"'
     extras = importlib.metadata.metadata(DISTRIBUTION).get_all("Provides-Extra")
-    assert extras == ["duckdb", "pandas", "polars"]  # duckdb: A10a (tests/test_analytical.py)
+    # duckdb: A10a (tests/test_analytical.py); mongodb: A9 (tests/test_documents.py).
+    assert extras == ["duckdb", "mongodb", "pandas", "polars"]
+    # A9 document reads: the mongodb extra (PyMongo, with connectors' own constraint).
+    assert _requirement("pymongo") == 'pymongo (>=4.10,<5.0) ; extra == "mongodb"'
 
 
 def test_the_lock_keeps_the_lab_s_pyarrow() -> None:
