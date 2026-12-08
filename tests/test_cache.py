@@ -48,7 +48,8 @@ DIGEST = hashlib.sha256(PAYLOAD).hexdigest()
 MANIFEST = b'{"schema_version":2}\n'
 MANIFEST_DIGEST = hashlib.sha256(MANIFEST).hexdigest()
 LOCATION = "archive s3://example-bucket/research/curated"
-UNSUPPORTED = (Policy.LOCAL, Policy.PREFERRED, Policy.REMOTE, Policy.HYBRID)
+UNSUPPORTED = (Policy.PREFERRED, Policy.REMOTE, Policy.HYBRID)
+"""Policies Cache.resolve refuses; ``local`` reads as ``canonical`` (A10b)."""
 
 
 @pytest.fixture(autouse=True)

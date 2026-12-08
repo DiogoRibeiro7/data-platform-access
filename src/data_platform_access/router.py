@@ -9,16 +9,17 @@ order with the caller's attempt, moving on only where the policy allows (:meth:`
 
 * ``offline`` - the verified cache only. A miss is :class:`~data_platform_access.errors.
   NotInCache`; no health, quota, target or network object is consulted or built.
-* ``canonical`` - the cache, then the table's one canonical location. After it failed, or when it
-  is refused, nothing else is tried.
+* ``canonical`` and ``local`` - the cache, then the table's one canonical location. After it
+  failed, or when it is refused, nothing else is tried. ``local`` reads exactly as ``canonical``
+  (it differs only where a federated query runs, :mod:`~data_platform_access.analytics`).
 * ``preferred`` - the cache, then any of the table's locations (each has its own matching
   receipt, or the catalogue would not have been parsed), healthy before degraded before unknown,
   then by quota headroom, then in the catalogue's order. It moves to the next only after a
   location failed (an error reading it, or bytes that do not verify); never to another version.
 * ``remote`` - the cache, then the one location the caller names by provider ID, and nothing
   else.
-* ``local`` and ``hybrid`` - :class:`~data_platform_access.errors.PolicyNotSupported`, never
-  replaced by another policy.
+* ``hybrid`` - :class:`~data_platform_access.errors.PolicyNotSupported`, never replaced by
+  another policy.
 
 A cache hit consults nothing: no health, no quota, no target. On a miss, before a location is
 read, it must pass these gates; a location that fails one is refused and never opened:
@@ -71,7 +72,7 @@ from data_platform_access.errors import (
     VerificationFailed,
 )
 from data_platform_access.placements import Location, Placement, logical_name
-from data_platform_access.policy import Policy, require_routed
+from data_platform_access.policy import CANONICAL_READS, Policy, require_routed
 from data_platform_access.targets import Targets, reader_for
 
 LARGE_READ_BYTES = 16 * 1024 * 1024
@@ -350,7 +351,7 @@ class Router:
                 policy=policy,
                 locations=(cache_location,),
             )
-        if policy is Policy.CANONICAL:
+        if policy in CANONICAL_READS:
             allowed: tuple[Location, ...] = (placement.canonical,)
         elif policy is Policy.REMOTE:
             assert request.provider_id is not None
@@ -400,7 +401,7 @@ class Router:
         if policy is Policy.PREFERRED:
             what = f"no location of {_subject(request)} may be read under preferred"
         else:
-            which = "canonical" if policy is Policy.CANONICAL else "named"
+            which = "canonical" if policy in CANONICAL_READS else "named"
             what = (
                 f"{_subject(request).capitalize()} is read from its {which} location only under "
                 f"{policy.value}, and it is refused"

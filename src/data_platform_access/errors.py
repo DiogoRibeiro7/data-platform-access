@@ -154,3 +154,28 @@ class QuotaRefused(PolicyRefused):
     policy of data-platform-core (85% refuses large reads, 95% refuses non-essential ones;
     unknown usage does not establish capacity for a large read). Nothing raises a quota.
     """
+
+
+class QueryRefused(AccessError):
+    """A federated query was refused: a statement it may not run, or a limit it exceeded.
+
+    :attr:`limit` names the :class:`~data_platform_access.analytics.QueryLimits` field that was
+    exceeded (``"max_result_rows"``, ``"timeout_seconds"``...), or is ``None`` when a rule
+    refused the statement or DuckDB failed it. The message names the limit or the rule, never
+    the SQL text, a file path or a value read.
+    """
+
+    limit: str | None
+    """The limit that was exceeded, or ``None``."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        limit: str | None = None,
+        policy: str | None = None,
+        locations: Iterable[str] = (),
+        cause: BaseException | None = None,
+    ) -> None:
+        super().__init__(message, policy=policy, locations=locations, cause=cause)
+        self.limit = limit

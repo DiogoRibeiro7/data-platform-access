@@ -74,10 +74,16 @@ OPTIONAL_IMPORTS: dict[str, frozenset[str]] = {
     # extra) and MotherDuck only through connectors' ``analytical.engine``, which imports DuckDB
     # when a session opens; it checks that DuckDB is installed with ``importlib.util.find_spec``,
     # which imports nothing.
+    #
+    # A10b federated queries: ``analytics`` imports DuckDB (``import_module`` with a constant
+    # name) only when a query runs, through the ``duckdb`` extra; connectors'
+    # ``analytical.engine`` imports it lazily as well.
+    f"{PACKAGE}.analytics": frozenset({"duckdb"}),
 }
 """Third-party top-level packages each named module may import, as an optional extra."""
-EXTRAS = {"pandas": "pandas", "polars": "polars"}
-"""The extra in ``pyproject.toml`` that installs each output library (it has its name)."""
+EXTRAS = {"pandas": "pandas", "polars": "polars", "duckdb": "duckdb"}
+"""The extra in ``pyproject.toml`` that installs each output library or driver (it has its
+name)."""
 TRANSPORTS = f"{PACKAGE}.transports"
 NETWORK_CLIENTS = ("urllib.request", "http.client", "requests", "httpx", "urllib3", "aiohttp")
 """Modules that open network connections: allowed only in ``transports``, and the third-party

@@ -28,10 +28,10 @@ Every rule below holds for every entry kind:
 * **Limits are checked before any fetch**: the pin's size against the per-kind limit and the
   total budget of :class:`CacheConfig`.
 * **One location, chosen by the policy.** :meth:`Cache.resolve` reads the cache, then - only
-  under the ``canonical`` policy and only on a miss - opens the one :class:`Fetcher` it was
-  given, once. After a failure it tries nothing else. :meth:`Cache.resolve_routed` is the same
-  read for the router (A7), which also implements ``preferred`` and ``remote``: each call still
-  opens at most the one fetcher it is given.
+  under the ``canonical`` policy (or ``local``, which reads exactly as it) and only on a miss -
+  opens the one :class:`Fetcher` it was given, once. After a failure it tries nothing else.
+  :meth:`Cache.resolve_routed` is the same read for the router (A7), which also implements
+  ``preferred`` and ``remote``: each call still opens at most the one fetcher it is given.
 
 The cache directories must be private to the user and trusted: hashes prove integrity, not
 authenticity, as in the lab.
@@ -227,8 +227,8 @@ class Fetcher:
     """The one location a cache miss may be read from, and how to open the object there.
 
     ``open`` is called at most once per :meth:`Cache.resolve`, only on a miss and only under
-    the ``canonical`` policy, so a network client it needs can be built inside it, lazily.
-    ``location`` names the location in errors and results; it is sanitised here.
+    the ``canonical`` policy (or ``local``), so a network client it needs can be built inside
+    it, lazily. ``location`` names the location in errors and results; it is sanitised here.
     """
 
     location: str
@@ -667,11 +667,12 @@ class Cache:
 
         * under ``offline``, :class:`~data_platform_access.errors.NotInCache`; ``fetcher`` is
           never opened;
-        * under ``canonical``, the limits are checked against the pinned size, then
-          ``fetcher`` is opened once, its declared length is checked against the pin and the
-          limits before the body is read, and the bytes are stored as :meth:`store` does. A
-          failure to open or read raises :class:`~data_platform_access.errors.ResolutionError`
-          with the original exception as ``__cause__``; no other location is tried.
+        * under ``canonical`` (and ``local``), the limits are checked against the pinned
+          size, then ``fetcher`` is opened once, its declared length is checked against the pin
+          and the limits before the body is read, and the bytes are stored as :meth:`store`
+          does. A failure to open or read raises :class:`~data_platform_access.errors.
+          ResolutionError` with the original exception as ``__cause__``; no other location is
+          tried.
         """
         return self._resolve(kind, sha256, size_bytes, require_supported(policy), fetcher)
 
@@ -687,8 +688,8 @@ class Cache:
         """Return the verified entry as :meth:`resolve` does, for the router's policies.
 
         The router (A7) reads a placement catalogue's tables under ``offline``, ``canonical``,
-        ``preferred`` or ``remote``; ``local`` and ``hybrid`` raise :class:`~data_platform_
-        access.errors.PolicyNotSupported`. The rules are :meth:`resolve`'s: the cache first, a
+        ``local``, ``preferred`` or ``remote``; ``hybrid`` raises :class:`~data_platform_access.
+        errors.PolicyNotSupported`. The rules are :meth:`resolve`'s: the cache first, a
         corrupt entry failing closed, and on a miss nothing under ``offline``, otherwise
         ``fetcher`` opened once after the limits are checked. Which location ``fetcher`` reads,
         and whether another may be tried after it failed, is the router's decision; this call

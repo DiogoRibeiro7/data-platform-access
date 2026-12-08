@@ -117,9 +117,9 @@ def test_a_request_pins_a_full_identity_and_a_routed_policy() -> None:
                 size_bytes=1,
                 cached=False,
             )
-    for policy in ("local", "hybrid"):
-        with pytest.raises(PolicyNotSupported, match="refused rather than replaced"):
-            _request(policy)
+    assert _request("local").policy is Policy.LOCAL
+    with pytest.raises(PolicyNotSupported, match="refused rather than replaced"):
+        _request("hybrid")
     with pytest.raises(ValueError, match="names"):
         _request("remote")
     with pytest.raises(ValueError, match="remote policy only"):

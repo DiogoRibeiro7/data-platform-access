@@ -139,6 +139,37 @@ All notable changes to this package are recorded here. Versions follow semantic 
   into a local DuckDB file, read under `remote` and `preferred` and equal to the canonical read;
   a changed cell, a dropped column and a ledger content mismatch refused.
 
+<!-- A10b federated queries: analytics -->
+
+- `client.analytics.query(sql, *, datasets, limits=QueryLimits(), policy=None)`
+  (`data_platform_access.analytics`, ADR 0007 phase 1): one `SELECT` over pinned datasets in a
+  fresh in-memory DuckDB that is locked down before anything is registered (external access,
+  extension auto-install and auto-load, community and unsigned extensions, persistent secrets and
+  Python replacement scans off; memory, threads and temporary disk from the limits; configuration
+  locked, then read back). Each dataset is a `DatasetRef(dataset, version, columns=(),
+  provider=None)` under a lowercase identifier alias, read once through `load` under the query's
+  policy and registered, never interpolated. The statement is checked by DuckDB's own parser
+  before any dataset is read: one statement of type `SELECT`, whose parse tree holds only select
+  nodes, reads only its aliases and its own CTEs, calls no table function but `range`,
+  `generate_series`, `unnest`, `json_each` and `json_tree`, and no `current_setting` or `getenv`.
+  The value is a `pyarrow.Table`; the metadata is each alias's input record, in alias order.
+- `QueryLimits` (`max_input_rows`, `max_input_bytes`, `max_result_rows`, `memory_limit`,
+  `threads`, `max_temp_bytes`, `timeout_seconds`; conservative defaults) and `QueryRefused` (an
+  `AccessError` with `limit`), which names the limit or the rule, never the SQL text or a path.
+  The input limits are checked from the pins before any fetch and again on the tables read; the
+  result is fetched to one row over its limit and refused, never truncated; a timer interrupts a
+  statement past its wall time.
+- The `local` policy is implemented: every read under it is the read under `canonical` (the
+  cache, then the one canonical location or the selected raw transport), with records naming
+  `local`, and a federated query under it runs locally. The router no longer refuses it;
+  `CANONICAL_READS`. `hybrid` stays `PolicyNotSupported`.
+- ADR 0007's assumption (a registered Arrow table stays queryable with external access disabled
+  and the configuration locked) is verified on DuckDB 2.0.1 by a test, and from the wheel in CI.
+- Scenario F's offline part as an acceptance test: two tables of the fixture archive joined
+  under `local`, and a serving copy read through A7b's fake `RowReader` joined with a canonical
+  table under `preferred` and `remote`.
+- The `duckdb` extra (A10a's) now also enables federated queries; CI installs the wheel with it.
+
 ## [0.1.0] - 2026-12-07
 
 First version: the retrieval policies and the verified cache, the public-registry transport for
