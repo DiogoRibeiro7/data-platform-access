@@ -66,6 +66,7 @@ as this package, which
 | (none) | `data-platform-core` v0.2.0, `data-platform-connectors` v0.2.0 with its `s3` extra (boto3), `data-platform-lakehouse` v0.2.0 (no extra), `DataExcept` 1.2.0, `pyarrow` >=17.0.0 (locked at 26.0.1) | every module imports; results as Arrow tables, record batches, Python records or files |
 | `pandas` | `pandas` >=2.2,<4.0 | results as pandas DataFrames |
 | `polars` | `polars` >=1.0,<3.0 | results as polars DataFrames |
+| `mysql` | `pymysql` >=1.1,<2.0 (locked at 1.2.4), the driver of connectors' `mysql` extra | reading serving copies in TiDB or MySQL (A8, `relational`) |
 
 Both extras are declared now so that the pull requests below add modules without changing the
 dependencies. Each module's extra is listed with its module.
@@ -897,6 +898,170 @@ register_reader(ReaderSpec("example-sql", "table", Capability.RELATIONAL_SQL, ex
   in an error.
 - **Metadata.** Version 1 records and goldens are unchanged; version 2 is frozen in
   `tests/golden/retrieval-metadata-v2.json`.
+
+### A8: relational reads
+
+Serving copies in MySQL-protocol databases (TiDB, MySQL) read as rows, verified, and
+`DataClient.relational.select`. Connectors' MySQL publication (`relational.mysql.publication`)
+copies a pinned table into such a database as a content-addressed table, verifies it as a
+separate read-only identity (`verify`: the column type families, the row count, then core's
+`canonical_sha256` over the rows read back), and only then records it in the provider's
+acceptance ledger, `dpl_publications`, under the table's dataset ID and Parquet SHA-256 with the
+content hash it verified. A placement catalogue lists such a copy as a `serving` location of
+engine `mysql` and format `table`, with a `content_sha256` receipt (A7b). The reader here is the
+read-only mirror of that `verify` gate, registered for `mysql`/`table`, so `load`, `stream` and
+`select` reach it through the router like any other location.
+
+| Module | Contents | Extra |
+|---|---|---|
+| `data_platform_access.relational` | `Relational`, as `client.relational`: `select(dataset, *, version, columns=(), filters=(), limit=None, policy=None, provider=None) -> Retrieved[pa.Table]`; `MySQLTableReader`, the `serving.RowReader` of engine `mysql`, format `table`, built by `tidb_reader(setting, environ, require_least_privilege)` and registered for them at import; `read_table`, `accepted_entry`, `check_families`, `expected_families`, `ordered`, `driver_installed`; `ENGINE`, `FORMAT`, `TARGET_KIND`, `READER_ROLE`, `WRITING_ROLES`, `EXTRA`, `DRIVER` | `mysql` (when a reader connects) |
+| `data_platform_access.client` | A8 lines: `DataClient.relational` | none |
+
+```python
+from data_platform_access.client import DataClient
+
+client = DataClient.from_env()  # DATA_PLATFORM_TARGETS lists example-b, a TiDB provider
+pinned = "<the placement catalogue's full SHA-256>"
+result = client.relational.select(
+    "example.counts",
+    version=pinned,
+    columns=["region", "count"],
+    filters=[("year", "==", 2020)],
+    limit=10,
+    policy="remote",
+    provider="example-b",
+)
+table = result.value  # a pyarrow.Table, verified before it was filtered and limited
+(record,) = result.records  # role "serving", provider_id "example-b", content_sha256
+```
+
+**`select`.** It reads one table at one version as `load(..., output="arrow")` does, through the
+same router and policies: `version` is a placement catalogue's identity, and `provider` names the
+one location `remote` reads; a v1 or v2 identity reads the canonical Parquet exactly as `load`
+does, under `offline` or `canonical` (`preferred` and `remote` stay `PolicyNotSupported` for it).
+`columns` and `filters` are `load`'s, and `limit` is a positive integer or `None` (every row);
+all three are applied to the verified table. The rows come in one order whatever the location
+read: by every column of the result, in its order, ascending, nulls last (`ordered`), so a
+`limit` takes the same rows from the canonical Parquet and from every copy of the same version.
+The metadata is `load`'s: for a serving copy, schema version 2 with `role` `serving`, the
+location's `provider_id` and the `content_sha256` the rows were verified by. A bad `limit`, like
+every other bad argument, is refused before anything is read.
+
+**The target and the read-only role.** A provider's copy is reached through
+`DATA_PLATFORM_TARGET_<PROVIDER>=tidb:reader`. The argument names a role of connectors' TiDB
+settings, and only `reader`, the identity that holds `SELECT` only, is accepted: `tidb:writer`
+and `tidb:admin` are `TargetRefused` whatever the client requires (the client reports a
+`PolicyRefused`, which stops `preferred` as well), and so is a reader user that is the
+environment's writer user; connectors refuse one that is the administrator's. The role's settings
+are resolved by connectors' `resolve_tidb(TidbRole.READER, environ=...)` from the client's
+environment only, never from a settings file or the catalogue, when the location is about to be
+read:
+
+| Variable | Meaning |
+|---|---|
+| `TIDB_HOST`, `TIDB_PORT` (default 4000), `TIDB_DATABASE` | the server and the database that holds the copies and the ledger |
+| `TIDB_READER_USER`, `TIDB_READER_PASSWORD` | the reader identity; never shown |
+| `TIDB_SSL_VERIFY_CERT`, `TIDB_SSL_VERIFY_IDENTITY`, `TIDB_CA_PATH` | TLS, verified by default; connectors refuse turning verification off for any host but this machine (`localhost` or a loopback address), and on TiDB Cloud |
+| `TIDB_WRITER_USER` | optional; only compared with the reader user, which must differ |
+
+A missing or invalid setting is a `TargetError` naming the variables, never their values; the
+client reports it as a `ResolutionError` with nothing requested. A read opens connectors'
+`MySQLClient` in **read-only** mode, whose statement guard refuses anything but one read
+statement, through connectors' `pymysql_connector` (TLS, connect and read timeouts, a session
+statement time limit), and closes it after the read; `least_privilege` is `true` in the
+metadata. PyMySQL is the `mysql` extra; connectors import it when a reader first connects, never
+at import, and without it the reader's target is a `TargetError` naming the extra.
+
+**What is verified, in order, before anything is returned.**
+
+1. **The ledger entry.** Exactly the entry of the table's `(dataset_id, parquet_sha256)` is read
+   with connectors' `MySQLVerifier.accepted`. None is a `ResolutionError`. An entry of another
+   table or pin, or one whose `content_sha256` is not the table's (the placement catalogue's), is
+   `VerificationFailed`; no other entry, table or version is ever tried.
+2. **Limits.** The table's declared Parquet size and row count are checked against the client's
+   limits before the target is opened (A7b); the ledger's row count must then be within
+   `MAX_SERVING_ROWS` (`PolicyRefused`) and equal the declared count (`VerificationFailed`).
+3. **The type families.** The copy's columns (`MySQLVerifier.column_types` of the ledger's
+   table), reduced to connectors' type families, must be those connectors' `PublicationPlan`
+   expects for the declared columns (`expected_families`): `VerificationFailed` otherwise.
+   Steps 1 to 3 read no row.
+4. **The rows.** The physical table is the ledger's, quoted by connectors' `quote_identifier`
+   (a name that is not a plain identifier is refused, never sent), and read whole with
+   `MySQLVerifier.read_rows` in the declared column order: one `SELECT` of the declared columns
+   with no condition, order or limit, the publisher's own read-back, so a correct copy hashes
+   exactly as it did when it was accepted. The only conversion is a `BOOLEAN` column's `0` and
+   `1` (MySQL's `TINYINT(1)`) to `False` and `True`, which core's `canonical_value` hashes alike;
+   any other value is left as read.
+5. **The content.** `read_serving` verifies the rows with A7b's `verify_rows` (the declared
+   columns in order, the row count, then the content hash) and converts them to the declared
+   Arrow types; any difference is `VerificationFailed`, naming the location by its logical names.
+
+The ledger also records the base catalogue the copy was published from (`catalog_sha256`). The
+serving-read contract (A7b's `ServingTable`) does not carry the base catalogue's identity, so the
+reader cannot compare it; the Parquet pin and the content hash, which it does check, fix the
+table's content.
+
+**Why filters apply after verification.** A subset of a table cannot be verified against the
+whole table's hash, so the whole table is read and verified on every read, then projected,
+filtered, ordered and limited in Arrow: the statements a read sends are the same with and
+without columns, filters and a limit, and no filter value reaches the server. The limits bound
+what this costs. Nothing is written: no DDL, no DML, no ledger entry.
+
+**Under the router**, as for every serving copy (A7b): `offline` reads the cache only and never
+builds a target or a driver; `canonical` reads the canonical Parquet only; `remote` reads the
+copy it names and nothing else; `preferred` moves on to the next location after rows that do not
+verify or an error reading the copy, never to another version, and stops at a `PolicyRefused`.
+Errors name the location by its logical names and settings by their names: no host, user,
+database, password, statement or value read appears in one, and connectors' `MySQLError`, which
+keeps only an error number and a fixed category, is the cause of a server error.
+
+**What it guarantees**, each tested in [`tests/test_relational.py`](tests/test_relational.py)
+and Scenario B, against an in-memory MySQL-protocol server ([`tests/support/fake_mysql.py`](tests/support/fake_mysql.py))
+into which connectors' own `publish` writes, read back through a PyMySQL stand-in so that
+connectors' `resolve_tidb`, `pymysql_connector`, `MySQLClient` and `MySQLVerifier` run
+unchanged, with sockets blocked:
+
+- **Reader role only.** `tidb:writer` and `tidb:admin` are refused, directly and through the
+  client, with nothing connected; so are other kinds and arguments, a reader user that is the
+  writer's or the administrator's, and settings files.
+- **Read-only.** The statements that reach the server are exactly the ledger lookup, the column
+  types and one `SELECT` of the declared columns, each a read, each in a committed transaction.
+- **Ledger first.** An entry for another Parquet pin is never used, an entry of another table is
+  refused, and a content hash or row count that differs is refused before any row is read.
+- **Types before rows.** A family mismatch, a renamed column or a missing table is
+  `VerificationFailed` before any row is read.
+- **Verified rows.** One changed cell is `VerificationFailed`; `BOOLEAN`, `DATE`, `TIMESTAMP`,
+  `DECIMAL`, null and integer values hash exactly as published, and a `BOOLEAN` column holding
+  another integer is not converted.
+- **No pushdown.** The statements are identical with and without columns, filters and a limit.
+- **The router decides.** `offline` and `canonical` never build the reader; `preferred` moves on
+  to the canonical Parquet after a changed cell or a missing ledger entry, `remote` does not.
+- **Clean errors.** Missing and invalid settings name their variables; no host, user, database
+  or password appears in an error or its cause.
+- **No driver at import.** Importing the client registers the reader and imports no driver;
+  without PyMySQL the error names the `mysql` extra.
+
+**Scenario B** ([`tests/acceptance/test_scenario_b.py`](tests/acceptance/test_scenario_b.py)):
+a synthetic generic Silver table, curated and archived by the lakehouse's own code, is published
+with connectors' `publish` (`MySQLSink` as the writer, `MySQLVerifier` as the reader) into the
+in-memory server, and a placement catalogue lists it at P1 (canonical Parquet) and P2 (`mysql`,
+with a content receipt). Under `remote` and under `preferred`, `load` returns exactly the
+canonical Parquet's table and `select` the same rows in their one order, with metadata naming
+the serving role, P2 and a verified read, and nothing cached; one changed cell is
+`VerificationFailed` (`preferred` then reads P1); a ledger with another content hash is refused
+before any row is read; and only read statements reach the server.
+
+**Against a real server.** The workflow
+[`relational-integration.yml`](.github/workflows/relational-integration.yml) runs
+[`tests/integration/test_mysql_service.py`](tests/integration/test_mysql_service.py) (marked
+`mysql_service`, and skipped unless `DATA_PLATFORM_ACCESS_MYSQL_SERVICE=1`, so `pytest -q` stays
+offline) against a `mysql:8.4` service container on the runner: it creates a writer identity and
+a reader identity that holds `SELECT` only on one database, publishes both example tables with
+connectors' writer path, checks that the server refuses the reader a write, and reads each table
+under `remote` through `tidb:reader`, verified and equal to the canonical Parquet. TLS is off
+only for that container, through connectors' `TIDB_SSL_VERIFY_*` flags, which connectors allow
+for this machine only. Its passwords are throwaway literals for the container; it uses no secret
+and runs on `pull_request` and `push`, never `pull_request_target`. No hosted TiDB is read here.
 
 ## Installation
 

@@ -26,10 +26,15 @@ pyarrow = ">=17.0.0"
 # (tests/test_dependency_boundary.py).
 pandas = { version = ">=2.2,<4.0", optional = true }
 polars = { version = ">=1.0,<3.0", optional = true }
+# A8: the driver of connectors' mysql extra, with its constraint; the lock keeps 1.2.4, the
+# version in the lab's and connectors' locks. Access never imports it: connectors'
+# pymysql_connector does, when the relational reader first connects.
+pymysql = { version = ">=1.1,<2.0", optional = true }
 
 [tool.poetry.extras]
 pandas = ["pandas"]
 polars = ["polars"]
+mysql = ["pymysql"]
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=8.0"

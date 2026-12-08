@@ -126,7 +126,8 @@ def test_the_distribution_offers_the_pandas_and_polars_extras() -> None:
     assert _requirement("pandas") == 'pandas (>=2.2,<4.0) ; extra == "pandas"'
     assert _requirement("polars") == 'polars (>=1.0,<3.0) ; extra == "polars"'
     extras = importlib.metadata.metadata(DISTRIBUTION).get_all("Provides-Extra")
-    assert extras == ["pandas", "polars"]
+    # A8 adds the mysql extra; tests/test_relational.py checks its requirement.
+    assert extras == ["mysql", "pandas", "polars"]
 
 
 def test_the_lock_keeps_the_lab_s_pyarrow() -> None:

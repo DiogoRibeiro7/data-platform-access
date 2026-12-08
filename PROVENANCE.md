@@ -383,3 +383,41 @@ connectors' `parquet.read_parquet_rows` and the publication plans that compute t
 | `README.md` | - | A7b lines: the A7b subsection; outside it, the introduction's list of what has arrived, A1's `result` row, and A7's JSON shape, serving copies paragraph and two of its guarantees |
 | `CHANGELOG.md` | - | A7b entries under `[Unreleased]`, after A7's |
 | `.github/workflows/ci.yml` | - | A7b section of the import check: from the installed wheel, the content hash of a small Parquet, `verify_rows` refusing a changed value without showing it, a placement catalogue with a content receipt read back, no reader of rows registered, metadata schema version 2; outside it, A1's `SCHEMA_VERSION` assertion (2) |
+
+## A8: relational reads
+
+New code. The lab has no reader of its serving copies: its MySQL publication writes and verifies
+them, and nothing reads them back for research. Connectors' `relational/mysql/client.py`
+(`MySQLClient`, its read-only statement guard, `pymysql_connector`, `quote_identifier`,
+`sanitise`), `relational/mysql/publication.py` (`PublicationPlan`, `LEDGER`, `LedgerEntry`,
+`MySQLVerifier`, `MySQLSink`, `verify`, `publish`), `relational/mysql/types.py` (`mysql_type`,
+`family`), `relational/tidb/settings.py` (`resolve_tidb`, `TidbRole`, `CREDENTIALS`,
+`TidbSettings`) and `relational/tidb/capabilities.py` and `identities.py` (the reader role's
+`SELECT` grant) were read at its tag `v0.2.0`, and are called, never copied: the reader is the
+read-only mirror of `verify` (the ledger entry, the type families, then `MySQLVerifier.read_rows`,
+the publisher's own read-back), and `expected_families` computes what `PublicationPlan.
+expected_families` does for the declared columns, which a test checks against connectors' own
+plans. Core's `config.environment`, `config.errors` and `tables.canonical_value` were read at
+`v0.2.0`. ADRs 0005, 0006 and 0007 were read at the lab's commit `35e0c37`.
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `src/data_platform_access/relational.py` | - | new: `Relational` (`select`), `MySQLTableReader`, `tidb_reader` and its registration for `mysql`/`table`, `read_table`, `accepted_entry`, `check_families`, `expected_families`, `ordered`, `driver_installed`, and the constants |
+| `src/data_platform_access/client.py` | - | A8 lines: the import of `Relational`, the `_relational` attribute and the `relational` property. Nothing else changes: `select` reads through `load` |
+| `pyproject.toml` | - | A8 lines: `pymysql` (optional, connectors' `mysql` extra's constraint) and the `mysql` extra |
+| `poetry.lock` | - | A8 lines: `pymysql` 1.2.4, the version in the lab's and connectors' locks, the `mysql` extra and the content hash |
+
+Tests:
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `tests/support/fake_mysql.py` | - | new: `FakeMySQL`, an in-memory MySQL-protocol database that answers exactly the statements connectors' client and publication issue, records every statement, transaction and connection, and enforces a write privilege; `install_pymysql`, a PyMySQL stand-in that connects to it; `publish_copy` and `publish_source` (connectors' own `publish`), `place_copies` and `target_settings`. Every host, user, database and password is an example |
+| `tests/test_relational.py` | - | new; sockets blocked. Registration and no driver at import (in a subprocess); the extra; the target (`writer` and `admin` refused directly and through the client, other kinds and arguments, a reader user that is the writer's or the administrator's, PyMySQL missing, missing and invalid settings named without values, settings files never read, TLS verified for every host but a loopback one); the exact read-only statements and transactions; a read-only client whose own guard refuses a write; no pushdown of columns, filters or a limit; `select`'s order (whatever order the server returns rows in) and limit; a bad limit before anything is read; the ledger (another pin never used, another entry refused, content hash and row count, the row limit stopping `preferred`); type families, renamed and missing columns before any row is read; the physical table from the ledger, and an unsafe name never sent; one changed cell; server errors without host, user or password; `BOOLEAN`, `DATE`, `TIMESTAMP`, `DECIMAL` and null values hashing as published; `expected_families` against connectors' plans; `offline`, `canonical`, `preferred` and `remote` under the router; a v2 version read like `load` |
+| `tests/acceptance/test_scenario_b.py` | - | new: Scenario B of the plan (see README.md, A8) |
+| `tests/integration/__init__.py`, `tests/integration/conftest.py` | - | new: the integration tests' package, and the `mysql_service` marker |
+| `tests/integration/test_mysql_service.py` | - | new; skipped unless `DATA_PLATFORM_ACCESS_MYSQL_SERVICE=1`. Both example tables published to a real MySQL server with connectors' writer path, the reader refused a write by the server, and each read under `remote` through `tidb:reader`, verified; the network guard allows the service's address only |
+| `tests/test_dependency_boundary.py` | - | A8 lines: the comment in `OPTIONAL_IMPORTS` (no import of its own) |
+| `README.md` | - | A8 lines: the A8 subsection, and the `mysql` row of the extras table |
+| `CHANGELOG.md` | - | A8 entries under `[Unreleased]`, after A7b's |
+| `.github/workflows/ci.yml` | - | A8 section of the import check: from the installed wheel without the extra, the reader registered, no driver imported or installed, the writer role refused, a reader target refused naming the `mysql` extra, and a bad limit refused before anything is read |
+| `.github/workflows/relational-integration.yml` | - | new: the `mysql:8.4` service container job (a writer identity, a `SELECT`-only reader identity, TLS off for the loopback host through connectors' flags, throwaway passwords, no secret, `pull_request` and `push` only) that runs `tests/integration` |
