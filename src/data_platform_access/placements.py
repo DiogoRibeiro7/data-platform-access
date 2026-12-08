@@ -11,11 +11,30 @@ placement identity, and the table hashes do not change::
 
     {"base": {"catalog_sha256": "<64 hex>", "namespace": "catalog/v2"},
      "schema_version": 4,
-     "tables": [{"dataset_id": "example.counts", "parquet_sha256": "<64 hex>",
+     "tables": [{"content_sha256": "<64 hex>", "dataset_id": "example.counts",
+                 "parquet_sha256": "<64 hex>",
                  "locations": [{"engine": "s3", "format": "parquet", "provider_id": "example-a",
                                 "receipt": {"parquet_sha256": "<64 hex>",
                                             "reference": "<64 hex>"},
-                                "role": "canonical"}]}]}
+                                "role": "canonical"},
+                               {"engine": "example-sql", "format": "table",
+                                "provider_id": "example-b",
+                                "receipt": {"content_sha256": "<64 hex>",
+                                            "reference": "<64 hex>"},
+                                "role": "serving"}]}]}
+
+A table records its Parquet artifact's SHA-256 (``parquet_sha256``, its base entry's) and its
+**canonical content hash** (``content_sha256``): data-platform-core's ``canonical_sha256`` over
+the column names and rows of the table's canonical Parquet, read as the lakehouse's
+``archive.source`` reads a ``SourceTable`` (connectors' ``read_parquet_rows``), which is the hash
+connectors' publication plans compute, their verification gates recompute over the rows read
+back, and their acceptance ledgers record (:mod:`~data_platform_access.content` computes it).
+Neither base version records it, so the placement catalogue does: the key is always written,
+``null`` for a table that records none, and it is part of the canonical form and so of the
+identity. It is optional, and required as soon as the table lists a location whose receipt
+verified content. :meth:`DataClient.verify_placements
+<data_platform_access.client.DataClient.verify_placements>` proves it against the canonical
+Parquet independently.
 
 A **location** has exactly a logical ``provider_id``, an ``engine``, a ``format``, a ``role``
 (``canonical`` or ``serving``) and a ``receipt``. The first three are logical names (lowercase
@@ -26,30 +45,28 @@ A provider ID is resolved to a physical target from local settings only
 
 A **receipt** is the evidence of an independent verification: exactly the hash it verified,
 under the name of what it verified (``parquet_sha256`` for the Parquet artifact's bytes,
-``content_sha256`` for the canonical content hash of connectors' publication ledgers, core's
-``canonical_sha256`` over the table's rows), and a ``reference``: the SHA-256 of the receipt
-record itself, which says where the evidence is kept without naming any location. A location
-without a receipt that matches its base table is refused when the catalogue is parsed, so it is
-never listed:
+``content_sha256`` for the table's canonical content hash), and a ``reference``: the SHA-256 of
+the receipt record itself, which says where the evidence is kept without naming any location. A
+location without a receipt that matches its table is refused when the catalogue is parsed, so it
+is never listed:
 
 * each table has exactly one ``canonical`` location, of format ``parquet``, whose receipt is the
   table's Parquet artifact SHA-256 (``TableEntry.parquet_sha256`` of its base entry);
-* a ``serving`` location's receipt must equal the base table's canonical content hash. Neither
-  catalogue version 1 nor version 2 records that hash (``TableEntry`` carries the Parquet
-  artifact's SHA-256, ``parquet_sha256``, and the catalogue's ``vintage_sha256``, and no hash
-  over rows), so a ``content_sha256`` receipt cannot be verified against either and is refused.
-  What can be verified is supported: a serving copy of the Parquet artifact itself (format
-  ``parquet``) whose receipt is the artifact's SHA-256, a byte-identical copy that every read
-  verifies again.
+* a location of format ``parquet`` (a byte-identical copy of the artifact, which every read
+  verifies again) has a ``parquet_sha256`` receipt for the table's artifact;
+* a ``content_sha256`` receipt is allowed only on a ``serving`` location whose format is not
+  ``parquet`` (a copy in another engine, read as rows), and it must equal the table's
+  ``content_sha256``. Every read of such a copy verifies its rows again
+  (:func:`~data_platform_access.content.verify_rows`).
 
 :func:`encode` is pure and deterministic: tables in dataset order, each table's locations with
 the canonical one first and then by provider, the lakehouse's canonical JSON. :func:`parse` (and
 its two steps, :func:`read_manifest` and :func:`bind`) checks the size limit, the identity, the
 canonical form and every rule above, then binds the catalogue to its base: every table of the
 base, and only those, with the same Parquet SHA-256 (a disagreement is refused, never
-substituted) and receipts that match. The base is resolved by the caller (the client: from the
-cache, then the archive, as every catalogue read under the call's policy). Nothing here reads a
-file or opens a location; access never writes a catalogue to a hosted archive.
+substituted). The base is resolved by the caller (the client: from the cache, then the archive,
+as every catalogue read under the call's policy). Nothing here reads a file or opens a location;
+access never writes a catalogue to a hosted archive.
 
 Errors are :class:`PlacementError`, a :class:`ValueError` like the lakehouse's
 ``ResearchDataError``; their messages name the field, the table and the location's position,
@@ -92,7 +109,7 @@ Verified = Literal["parquet_sha256", "content_sha256"]
 ROLES: tuple[str, ...] = get_args(Role)
 VERIFIED: tuple[str, ...] = get_args(Verified)
 CANONICAL_FORMAT = "parquet"
-"""The format of every canonical location, and of a serving copy verified by its bytes."""
+"""The format of every canonical location, and of every copy verified by its bytes."""
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -102,7 +119,7 @@ _DIGITS = re.compile(r"[0-9]{6,}")
 _HEX = re.compile(r"[0-9a-f]{12,}")
 _MANIFEST_KEYS = frozenset({"schema_version", "base", "tables"})
 _BASE_KEYS = frozenset({"namespace", "catalog_sha256"})
-_TABLE_KEYS = frozenset({"dataset_id", "parquet_sha256", "locations"})
+_TABLE_KEYS = frozenset({"dataset_id", "parquet_sha256", "content_sha256", "locations"})
 _LOCATION_KEYS = frozenset({"provider_id", "engine", "format", "role", "receipt"})
 
 
@@ -200,6 +217,12 @@ class Location:
                 f"A canonical location holds the Parquet artifact: its format is "
                 f"{CANONICAL_FORMAT} and its receipt verified parquet_sha256."
             )
+        if self.receipt.verified == "content_sha256" and self.format == CANONICAL_FORMAT:
+            raise PlacementError(
+                f"A location of format {CANONICAL_FORMAT} is a copy of the Parquet artifact: its "
+                "receipt verified parquet_sha256. A content_sha256 receipt verifies a serving "
+                f"copy in another format."
+            )
 
     @property
     def label(self) -> str:
@@ -229,12 +252,17 @@ class TablePlacement:
     dataset_id: str
     parquet_sha256: str
     locations: tuple[Location, ...]
+    content_sha256: str | None = None
+    """The table's canonical content hash (:mod:`~data_platform_access.content`), or ``None``
+    when the catalogue records none; required when a location's receipt verified content."""
 
     def __post_init__(self) -> None:
         if not isinstance(self.dataset_id, str) or DATASET_ID.fullmatch(self.dataset_id) is None:
             raise PlacementError("A table is named by its dataset ID, '<source>.<table>'.")
         name = self.dataset_id
         _sha256(self.parquet_sha256, f"The parquet_sha256 of {name}")
+        if self.content_sha256 is not None:
+            _sha256(self.content_sha256, f"The content_sha256 of {name}")
         if not isinstance(self.locations, tuple) or not all(
             isinstance(item, Location) for item in self.locations
         ):
@@ -250,13 +278,24 @@ class TablePlacement:
                 f"{name} has exactly one canonical location (it lists {canonical_count})."
             )
         for number, item in enumerate(self.locations, 1):
-            if item.receipt.verified == "parquet_sha256" and (
-                item.receipt.sha256 != self.parquet_sha256
-            ):
+            receipt = item.receipt
+            if receipt.verified == "parquet_sha256" and receipt.sha256 != self.parquet_sha256:
                 raise PlacementError(
                     f"Location {number} of {name} ({item.provider_id}) has a receipt for other "
                     "Parquet bytes than the table's; a copy without a matching receipt is not "
                     "listed."
+                )
+            if receipt.verified == "content_sha256" and self.content_sha256 is None:
+                raise PlacementError(
+                    f"Location {number} of {name} ({item.provider_id}) has a content_sha256 "
+                    "receipt, and the table records no content_sha256 to verify it against; a "
+                    "table with a content receipt records its canonical content hash."
+                )
+            if receipt.verified == "content_sha256" and receipt.sha256 != self.content_sha256:
+                raise PlacementError(
+                    f"Location {number} of {name} ({item.provider_id}) has a receipt for other "
+                    "content than the table's content_sha256; a serving copy without a matching "
+                    "receipt is not listed."
                 )
 
     @property
@@ -265,10 +304,14 @@ class TablePlacement:
         return next(item for item in self.locations if item.role == "canonical")
 
     def describe(self) -> dict[str, object]:
-        """Return the table's placement as the catalogue holds it, locations in order."""
+        """Return the table's placement as the catalogue holds it, locations in order.
+
+        ``content_sha256`` is always written: ``None`` (``null``) when the table records none.
+        """
         return {
             "dataset_id": self.dataset_id,
             "parquet_sha256": self.parquet_sha256,
+            "content_sha256": self.content_sha256,
             "locations": [item.describe() for item in sorted(self.locations, key=_order)],
         }
 
@@ -316,6 +359,8 @@ class Placement:
     """The table's entry in the base catalogue, as the lakehouse parsed it."""
     locations: tuple[Location, ...]
     """Its locations in the catalogue's order: the canonical one first, then by provider."""
+    content_sha256: str | None = None
+    """The table's canonical content hash as the catalogue records it, or ``None``."""
 
     @property
     def dataset_id(self) -> str:
@@ -425,8 +470,10 @@ def read_manifest(raw: bytes, identity: str) -> PlacementManifest:
     :data:`MAX_MANIFEST_BYTES` and hash to the identity; they are the lakehouse's canonical JSON
     of an object with exactly ``schema_version`` (4), ``base`` and ``tables``; the base names a
     namespace and a full SHA-256; every table and location has exactly its keys, valid logical
-    names, one canonical location and receipts for its own Parquet bytes; tables are in dataset
-    order and each table's locations in the canonical order, each provider once.
+    names, one canonical location, a ``content_sha256`` that is ``null`` or a full SHA-256, and
+    receipts for its own Parquet bytes or content (a content receipt only on a serving location
+    whose format is not Parquet, and only when the table records its content hash); tables are
+    in dataset order and each table's locations in the canonical order, each provider once.
     """
     _sha256(identity, "A placement catalogue identity")
     if not isinstance(raw, bytes):
@@ -469,6 +516,9 @@ def read_manifest(raw: bytes, identity: str) -> PlacementManifest:
         if not isinstance(dataset, str) or DATASET_ID.fullmatch(dataset) is None:
             raise PlacementError(f"The dataset_id of {where} is '<source>.<table>'.")
         _sha256(table["parquet_sha256"], f"The parquet_sha256 of {dataset}")
+        content = table["content_sha256"]
+        if content is not None:
+            _sha256(content, f"The content_sha256 of {dataset}")
         raw_locations = table["locations"]
         if not isinstance(raw_locations, list) or not 1 <= len(raw_locations) <= MAX_LOCATIONS:
             raise PlacementError(f"{dataset} lists between 1 and {MAX_LOCATIONS} locations.")
@@ -476,7 +526,7 @@ def read_manifest(raw: bytes, identity: str) -> PlacementManifest:
             _location(item, f"location {index} of {dataset}")
             for index, item in enumerate(raw_locations, 1)
         )
-        tables.append(TablePlacement(dataset, table["parquet_sha256"], locations))
+        tables.append(TablePlacement(dataset, table["parquet_sha256"], locations, content))
         ordered = sorted(locations, key=_order)
         if list(locations) != ordered:
             raise PlacementError(
@@ -489,27 +539,17 @@ def read_manifest(raw: bytes, identity: str) -> PlacementManifest:
     return PlacementManifest(identity, base, tuple(tables))
 
 
-def _content_sha256(entry: TableEntry) -> str | None:
-    """The canonical content hash the base records for ``entry``: none, in versions 1 and 2.
-
-    ``TableEntry`` (lakehouse ``archive.catalogue``) carries ``parquet_sha256`` (the Parquet
-    artifact), ``vintage_sha256`` (the catalogue's vintage) and, for v1 gold tables,
-    ``model_sql_sha256``; ``generic_details`` adds the v2 curation and input hashes. None of
-    them is a hash over the table's rows, so a ``content_sha256`` receipt cannot be checked.
-    """
-    del entry
-    return None
-
-
 def bind(manifest: PlacementManifest, entries: Sequence[TableEntry]) -> PlacementCatalogue:
     """Bind a checked placement catalogue to its base's parsed entries.
 
     ``entries`` are the base catalogue's tables, as the lakehouse's ``parse_manifest`` returned
     them for ``manifest.base`` (the caller checks the namespace). Refused: a table the base does
-    not hold, a table of the base that is not placed, a Parquet SHA-256 that disagrees with the
-    base's (another version is never substituted), and a receipt that cannot be verified against
-    the base table: a ``content_sha256`` receipt, since neither base version records the
-    content hash.
+    not hold, a table of the base that is not placed, and a Parquet SHA-256 that disagrees with
+    the base's (another version is never substituted). Every receipt was checked against its
+    table when the manifest was read (:class:`TablePlacement`); a table's ``content_sha256`` is
+    the placement catalogue's own record, which neither base version holds, and
+    :meth:`DataClient.verify_placements <data_platform_access.client.DataClient.
+    verify_placements>` proves it against the canonical Parquet.
     """
     if not isinstance(manifest, PlacementManifest):
         raise PlacementError("Bind a PlacementManifest.")
@@ -543,26 +583,8 @@ def bind(manifest: PlacementManifest, entries: Sequence[TableEntry]) -> Placemen
                 f"{table.dataset_id} is placed with other Parquet bytes than its base catalogue "
                 "pins: the placement disagrees with its base, and no other version is tried."
             )
-        content = _content_sha256(entry)
-        for number, location in enumerate(table.locations, 1):
-            receipt = location.receipt
-            if receipt.verified == "content_sha256" and (
-                content is None or receipt.sha256 != content
-            ):
-                reason = (
-                    f"its base catalogue ({manifest.base.namespace}) records no canonical "
-                    "content hash to verify it against"
-                    if content is None
-                    else "it differs from the base table's canonical content hash"
-                )
-                raise PlacementError(
-                    f"Location {number} of {table.dataset_id} ({location.provider_id}) has a "
-                    f"content_sha256 receipt, and {reason}; a serving copy without a matching "
-                    "receipt is not listed."
-                )
-        placements.append(
-            Placement(manifest.identity, entry, tuple(sorted(table.locations, key=_order)))
-        )
+        locations = tuple(sorted(table.locations, key=_order))
+        placements.append(Placement(manifest.identity, entry, locations, table.content_sha256))
     return PlacementCatalogue(manifest.identity, manifest.base, tuple(placements))
 
 

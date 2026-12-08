@@ -351,3 +351,35 @@ projects are not reproduced: the caller names the project and whether its layout
 | `tests/acceptance/test_scenario_j.py` | - | A11 lines: step 7 (a project's own contract and a shared one, whose target names another project, placed in the project's layout: destinations, pins, report counts, requests, and the run at the contracts' own targets from the same cache; the first project's contracts, which rename their files, refused) and step 8 (`offline` after a canonical run, from the workspace and from the cache, with and without a transport selected, nothing built). The `project` fixture's loop moves unchanged into `_project`, which step 7's fixture uses too. The golden file is unchanged |
 | `README.md` | - | A11 lines, in the A5 subsection: the module row (`layout`, `ProjectLayout`), the "Project layout" paragraph and its example, and a sentence of the Scenario J paragraph |
 | `CHANGELOG.md` | - | A11 entry under `[Unreleased]` |
+
+## A7b: content hashes for serving copies
+
+New code. The lab has no content receipt or serving read. The hash is not new: core's
+`tables.canonical_sha256` (with `SourceTable`, `Row` and `PublicationError`) at its tag `v0.2.0`;
+connectors' `parquet.read_parquet_rows` and the publication plans that compute the hash
+(`relational/mysql/publication.py`, `document/publication.py`,
+`analytical/motherduck/publication.py`, `google/publication.py`) at `v0.2.0`; and the lakehouse's
+`archive.source.source_from_catalog` at `v0.2.0` were read, and are called (the plans and
+`source_from_catalog` in tests only), never copied. ADR 0005 was read at the lab's commit
+`35e0c37`.
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `src/data_platform_access/content.py` | - | new: `content_sha256_of`, `parquet_rows`, `content_sha256_of_parquet`, `ExpectedContent`, `verify_rows`, `ContentError` |
+| `src/data_platform_access/serving.py` | - | new: `RowReader`, `ServingTable`, `check_limits`, `read_serving`, `batches`, the limits and the declared types' Arrow types; registers no reader |
+| `src/data_platform_access/placements.py` | - | A7b lines: the table's `content_sha256` (encoded, parsed, in the canonical form and identity), the content receipt rules replacing A7's refusal in `bind`, and the module docstring |
+| `src/data_platform_access/result.py` | - | A7b lines: `RetrievalMetadata.content_sha256`, the derived `schema_version` (2 with `content_sha256`, else 1), `SCHEMA_VERSION` 2 and `SCHEMA_VERSIONS`, and the module docstring |
+| `src/data_platform_access/client.py` | - | A7b lines: `verify_placements`; `_catalogue` and `_read_placed`, which `_placement` and `_placed` now call; the serving read of rows (`_Rows`, `_PlacedRead`, `_read_rows`, and the router's attempt sending a content location there), with `load` and `stream` returning its verified rows; `_target_errors`, which `_artifact_reader`'s error handling moves into unchanged; `_check_budget`'s `fetches` argument; two paragraphs of the module docstring |
+| `src/data_platform_access/targets.py` | - | A7b lines: the module docstring's paragraph on readers of rows |
+| `tests/test_content.py` | - | new; sockets blocked. Agreement with connectors' MySQL, document, MotherDuck and BigQuery plans through their own code and with `source_from_catalog` over a published archive; Parquet that is not the declared table; every refusal of `verify_rows` (names, order, arity, row count, unhashable values, hash), none showing a value or host |
+| `tests/test_serving.py` | - | new; sockets blocked. `read_serving` with an in-memory fake `RowReader`: matching rows (in any order), projections and filters after verification, one changed value, missing, reordered and extra columns, an extra row, declared types, malformed returns, reader errors without a host, the size and row limits and the policies before reading; under the router, `preferred` moving on after rows that do not verify, `remote` not, a limit stopping `preferred`, and the reader gate refusing a serving copy with no reader installed |
+| `tests/test_client_serving.py` | - | new; sockets blocked. End to end through `load` and `stream` with a fake `RowReader` registered by `register_reader` in a registry of the test's own: `remote` verified and equal to the canonical read (version 2 metadata, nothing cached), columns and filters after verification with the reader asked for the whole table, `stream`'s batches, unknown columns, `preferred` moving on after a changed value or a reader error and `remote` not, a healthier copy that verifies, `canonical` and `offline` never building or calling the reader, a cached table, a reader that is not a `RowReader`, the limits before the target is opened, the path output, a provider without a target; no setting or host in errors |
+| `tests/test_client_verify_placements.py` | - | new; sockets blocked. `verify_placements`: verified and unrecorded tables, the cache first and `offline`, the first mismatch failing with no later table read, no fallback to the serving copy after a failed, changed or refused canonical location, no other version, every other policy refused, the limit and budget before any read, `load` never verifying content, no target path or setting value in errors |
+| `tests/test_placements.py` | - | A7b lines: the content hash in the encoder, the canonical form and the identity; each content receipt refusal when read and in code; A7's binding test of a content receipt replaced |
+| `tests/test_result.py` | - | A7b lines: the version 2 golden and record, and its refusals |
+| `tests/golden/retrieval-metadata-v2.json` | - | new: one version 2 record |
+| `tests/support/placed_archive.py` | - | A7b lines: `rows_location`, `table_content` and `placed`'s `content` argument |
+| `tests/test_dependency_boundary.py` | - | A7b lines: the comment in `OPTIONAL_IMPORTS` (no extra) |
+| `README.md` | - | A7b lines: the A7b subsection; outside it, the introduction's list of what has arrived, A1's `result` row, and A7's JSON shape, serving copies paragraph and two of its guarantees |
+| `CHANGELOG.md` | - | A7b entries under `[Unreleased]`, after A7's |
+| `.github/workflows/ci.yml` | - | A7b section of the import check: from the installed wheel, the content hash of a small Parquet, `verify_rows` refusing a changed value without showing it, a placement catalogue with a content receipt read back, no reader of rows registered, metadata schema version 2; outside it, A1's `SCHEMA_VERSION` assertion (2) |

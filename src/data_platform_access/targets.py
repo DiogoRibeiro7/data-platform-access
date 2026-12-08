@@ -32,7 +32,11 @@ setting's value is never shown: errors name the variables to fix, and :attr:`Loc
 Readers are an extension point keyed by engine and format (:data:`READERS`,
 :func:`register_reader`). This module registers the object-storage reader of Parquet artifacts;
 the relational, document and analytical readers (A8-A10) register theirs, with the capability
-each needs from its provider.
+each needs from its provider. Those read a serving copy as rows, not bytes: their factory
+returns a :class:`~data_platform_access.serving.RowReader`, which the client runs through
+:func:`~data_platform_access.serving.read_serving` for a location whose receipt verified the
+table's content hash (limits checked before :meth:`Targets.open`, rows verified before anything
+is returned), so a reader of rows only registers itself.
 """
 
 from __future__ import annotations

@@ -1,4 +1,7 @@
-"""Placement catalogues: the encoder, and each refusal of the parser and of the binding."""
+"""Placement catalogues: the encoder, and each refusal of the parser and of the binding.
+
+A7b: a table's ``content_sha256`` in the canonical form and the identity, and the rules of
+content receipts, each refusal tested in code, in the encoder and in the parser."""
 
 from __future__ import annotations
 
@@ -11,7 +14,19 @@ from typing import Any
 import pytest
 from data_platform_lakehouse.archive.catalogue import TableEntry, canonical, parse_manifest
 from support.curated_archive import COUNTS, DATASETS, OBSERVATIONS, Published, build_archive
-from support.placed_archive import NAMESPACE, P1, P2, P3, location, placed, reference
+from support.placed_archive import (
+    NAMESPACE,
+    P1,
+    P2,
+    P3,
+    ROWS_ENGINE,
+    ROWS_FORMAT,
+    location,
+    placed,
+    reference,
+    rows_location,
+    table_content,
+)
 
 from data_platform_access import placements
 from data_platform_access.placements import (
@@ -91,6 +106,14 @@ def test_the_encoder_is_pure_and_deterministic(base: Base) -> None:
     assert value["base"] == {"namespace": NAMESPACE, "catalog_sha256": published.catalog_sha256}
     assert [table["dataset_id"] for table in value["tables"]] == sorted(DATASETS)
     assert [item["provider_id"] for item in value["tables"][0]["locations"]] == [P1, P2, P3]
+    # A table that records no content hash still has the key, null.
+    assert all(table["content_sha256"] is None for table in value["tables"])
+    assert sorted(value["tables"][0]) == [
+        "content_sha256",
+        "dataset_id",
+        "locations",
+        "parquet_sha256",
+    ]
 
 
 def test_the_encoded_catalogue_reads_back_and_binds_to_its_base(base: Base) -> None:
@@ -247,6 +270,11 @@ REFUSED: list[tuple[str, Callable[[Value], None], str]] = [
     ("tables as an object", _set(("tables",), {}), "one table or more"),
     ("an unknown table key", _set(("tables", 0, "account"), "example"), "exactly the keys"),
     ("a missing table key", _delete(("tables", 0, "parquet_sha256")), "exactly the keys"),
+    ("no content_sha256 key", _delete(("tables", 0, "content_sha256")), "exactly the keys"),
+    ("a short content hash", _set(("tables", 0, "content_sha256"), "ab"), "full lowercase"),
+    ("a content hash named latest", _set(("tables", 0, "content_sha256"), "latest"), "full"),
+    ("a content hash as a number", _set(("tables", 0, "content_sha256"), 1), "full lowercase"),
+    ("an uppercase content hash", _set(("tables", 0, "content_sha256"), "C" * 64), "full"),
     ("a bad dataset ID", _set(("tables", 0, "dataset_id"), "Example.Counts"), "dataset_id"),
     ("a short table hash", _set(("tables", 0, "parquet_sha256"), "ab"), "full lowercase"),
     ("no location", _set(("tables", 0, "locations"), []), "between 1 and"),
@@ -370,8 +398,18 @@ def test_a_location_holds_only_logical_names_and_a_receipt() -> None:
     with pytest.raises(PlacementError, match="format parquet only"):
         Location(P1, "duckdb", "duckdb", "serving", receipt)
     content = Receipt("content_sha256", sha256, reference(P1, sha256))
+    rows = Location(P2, ROWS_ENGINE, ROWS_FORMAT, "serving", content)
+    assert rows.describe()["receipt"] == {
+        "content_sha256": sha256,
+        "reference": reference(P1, sha256),
+    }
+    assert rows.label == f"location {P2} (serving, {ROWS_ENGINE}/{ROWS_FORMAT})"
     with pytest.raises(PlacementError, match="canonical location holds the Parquet"):
         Location(P1, "s3", "parquet", "canonical", content)
+    with pytest.raises(PlacementError, match="canonical location holds the Parquet"):
+        Location(P1, ROWS_ENGINE, ROWS_FORMAT, "canonical", content)
+    with pytest.raises(PlacementError, match="format parquet is a copy of the Parquet artifact"):
+        Location(P2, "s3", "parquet", "serving", content)
     with pytest.raises(PlacementError):
         Receipt("md5", sha256, sha256)  # type: ignore[arg-type]
     with pytest.raises(PlacementError):
@@ -431,7 +469,7 @@ def test_binding_refuses_a_base_in_the_wrong_namespace(base: Base) -> None:
         parse(payload, identity_of(payload), lambda _: base.entries)
 
 
-def test_binding_refuses_a_content_receipt_a_v1_or_v2_base_cannot_verify(base: Base) -> None:
+def test_binding_keeps_the_content_hash_the_placement_catalogue_records(base: Base) -> None:
     published = base.published
     tables = [
         TablePlacement(
@@ -439,14 +477,156 @@ def test_binding_refuses_a_content_receipt_a_v1_or_v2_base_cannot_verify(base: B
             published.parquet(dataset),
             (
                 location(P1, published.parquet(dataset)),
-                location(P2, "c" * 64, role="serving", verified="content_sha256"),
+                location(P2, published.parquet(dataset), role="serving"),
+                rows_location(P3, table_content(published, dataset)),
             ),
+            table_content(published, dataset),
         )
         for dataset in DATASETS
     ]
     payload = encode(base.ref, tables)
-    with pytest.raises(PlacementError, match="records no canonical content hash"):
-        parse(payload, identity_of(payload), lambda _: base.entries)
+    catalogue = parse(payload, identity_of(payload), lambda _: base.entries)
+    for dataset in DATASETS:
+        placement = catalogue.placement(dataset)
+        assert placement is not None
+        assert placement.content_sha256 == table_content(published, dataset)
+        assert [item.provider_id for item in placement.locations] == [P1, P2, P3]
+        rows = placement.named(P3)
+        assert rows is not None and rows.receipt.verified == "content_sha256"
+        assert rows.receipt.sha256 == placement.content_sha256
+    # A table that records none binds too, with None: the hash is optional.
+    plain = encode(base.ref, placed(published, (P1, "canonical")))
+    catalogue = parse(plain, identity_of(plain), lambda _: base.entries)
+    assert all(item.content_sha256 is None for item in catalogue.placements)
+
+
+def test_the_content_hash_is_in_the_canonical_form_and_the_identity(base: Base) -> None:
+    published = base.published
+    without = encode(base.ref, placed(published, (P1, "canonical")))
+    with_hash = encode(base.ref, placed(published, (P1, "canonical"), content=True))
+    assert identity_of(without) != identity_of(with_hash)
+    for payload in (without, with_hash):
+        assert canonical(json.loads(payload)) == payload
+    tables = json.loads(with_hash)["tables"]
+    assert {table["dataset_id"]: table["content_sha256"] for table in tables} == {
+        dataset: table_content(published, dataset) for dataset in DATASETS
+    }
+    # The table hashes are the base's in both.
+    for payload in (without, with_hash):
+        assert {t["dataset_id"]: t["parquet_sha256"] for t in json.loads(payload)["tables"]} == {
+            dataset: published.parquet(dataset) for dataset in DATASETS
+        }
+    # Another content hash is another identity.
+    other = [
+        TablePlacement(t.dataset_id, t.parquet_sha256, t.locations, "f" * 64)
+        for t in placed(published, (P1, "canonical"))
+    ]
+    assert identity_of(encode(base.ref, other)) not in {
+        identity_of(without),
+        identity_of(with_hash),
+    }
+
+
+CONTENT = "c" * 64
+"""An example table content hash."""
+OTHER_CONTENT = "d" * 64
+
+
+def _rows_value(base: Base) -> Value:
+    """A catalogue whose first table records ``CONTENT`` and lists a serving copy as rows."""
+    tables = placed(base.published, (P1, "canonical"))
+    first = tables[0]
+    tables[0] = TablePlacement(
+        first.dataset_id,
+        first.parquet_sha256,
+        (*first.locations, rows_location(P2, CONTENT)),
+        CONTENT,
+    )
+    value = json.loads(encode(base.ref, tables))
+    assert isinstance(value, dict)
+    return value
+
+
+ROWS = ("tables", 0, "locations", 1)
+CONTENT_REFUSED: list[tuple[str, Callable[[Value], None], str]] = [
+    (
+        "a content receipt for other content",
+        _set((*ROWS, "receipt", "content_sha256"), OTHER_CONTENT),
+        "other content than the table's content_sha256",
+    ),
+    (
+        "a table content hash its receipt does not match",
+        _set(("tables", 0, "content_sha256"), OTHER_CONTENT),
+        "other content than the table's content_sha256",
+    ),
+    (
+        "a content receipt and no table content hash",
+        _set(("tables", 0, "content_sha256"), None),
+        "records no content_sha256",
+    ),
+    (
+        "a content receipt on a Parquet-format copy",
+        _set((*ROWS, "format"), "parquet"),
+        "format parquet is a copy of the Parquet artifact",
+    ),
+    (
+        "a Parquet receipt on a copy in another format",
+        _set((*ROWS, "receipt"), {"parquet_sha256": "0" * 64, "reference": "1" * 64}),
+        "format parquet only",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [case[1:] for case in CONTENT_REFUSED],
+    ids=[case[0] for case in CONTENT_REFUSED],
+)
+def test_each_content_receipt_refusal_when_read(
+    base: Base, change: Callable[[Value], None], message: str
+) -> None:
+    value = _rows_value(base)
+    payload, identity = _reencoded(value)
+    assert read_manifest(payload, identity).tables[0].content_sha256 == CONTENT
+    change(value)
+    payload, identity = _reencoded(value)
+    with pytest.raises(PlacementError, match=message) as raised:
+        read_manifest(payload, identity)
+    assert OTHER_CONTENT not in str(raised.value) and CONTENT not in str(raised.value)
+    # ... and so is the whole parse, before any base is resolved.
+    with pytest.raises(PlacementError, match=message):
+        parse(payload, identity, lambda _: pytest.fail("the base was resolved"))
+
+
+def test_a_content_receipt_on_the_canonical_location_is_refused_when_read(base: Base) -> None:
+    value = _rows_value(base)
+    value["tables"][0]["locations"][0]["receipt"] = {
+        "content_sha256": CONTENT,
+        "reference": "1" * 64,
+    }
+    payload, identity = _reencoded(value)
+    with pytest.raises(PlacementError, match="canonical location holds the Parquet"):
+        read_manifest(payload, identity)
+
+
+def test_content_receipts_are_refused_in_code_and_by_the_encoder(base: Base) -> None:
+    published = base.published
+    sha256 = published.parquet(COUNTS)
+    canonical_copy = location(P1, sha256)
+    for content, rows, message in (
+        (None, rows_location(P2, CONTENT), "records no content_sha256"),
+        (OTHER_CONTENT, rows_location(P2, CONTENT), "other content"),
+        (CONTENT, rows_location(P2, OTHER_CONTENT), "other content"),
+    ):
+        with pytest.raises(PlacementError, match=message):
+            TablePlacement(COUNTS, sha256, (canonical_copy, rows), content)
+    with pytest.raises(PlacementError, match="full lowercase SHA-256"):
+        TablePlacement(COUNTS, sha256, (canonical_copy,), "latest")
+    good = TablePlacement(COUNTS, sha256, (canonical_copy, rows_location(P2, CONTENT)), CONTENT)
+    assert good.describe()["content_sha256"] == CONTENT
+    # The encoder writes only what the parser reads back: the table is checked when it is made.
+    payload = encode(base.ref, [good, *placed(published, (P1, "canonical"))[1:]])
+    assert read_manifest(payload, identity_of(payload)).tables[0] == good
 
 
 def test_binding_refuses_what_is_not_a_manifest(base: Base) -> None:

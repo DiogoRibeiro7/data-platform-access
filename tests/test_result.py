@@ -1,9 +1,10 @@
-"""Retrieval metadata: a validated, versioned record whose JSON is frozen in a golden file."""
+"""Retrieval metadata: a validated, versioned record whose JSON is frozen in golden files."""
 
 from __future__ import annotations
 
 import dataclasses
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,15 +14,21 @@ from data_platform_access.policy import Policy
 from data_platform_access.result import (
     ROLES,
     SCHEMA_VERSION,
+    SCHEMA_VERSIONS,
     TRANSPORTS,
     RetrievalMetadata,
     Retrieved,
 )
 
 GOLDEN = Path(__file__).resolve().parent / "golden" / "retrieval-metadata-v1.json"
+GOLDEN_V2 = Path(__file__).resolve().parent / "golden" / "retrieval-metadata-v2.json"
 CATALOGUE = "10d1596a8204fd2e23b1563e54a696e32eb5b317cfbe95d9d603d1d628ec010f"
 PARQUET = "0dd6adae9783bcb3ff7d598d642283f32751c06d5d3b2bedd48574220019b711"
 RAW = "944e249cff502e6a4719dfbfc1aec72896b41fb5bc1bb6fdac6da05f4cbadc07"
+PLACEMENT = "e" * 64
+"""An example placement catalogue identity."""
+CONTENT = "c" * 64
+"""An example canonical content hash."""
 
 
 def _cached_table() -> RetrievalMetadata:
@@ -67,18 +74,45 @@ def _registry_object() -> RetrievalMetadata:
     )
 
 
+def _serving_rows() -> RetrievalMetadata:
+    """Rows read from a serving copy in another engine, verified by the content hash (A7b)."""
+    return RetrievalMetadata(
+        dataset_id="example-source.example_table",
+        catalog_sha256=PLACEMENT,
+        artifact_sha256=PARQUET,
+        content_sha256=CONTENT,
+        size_bytes=37,
+        policy=Policy.PREFERRED,
+        provider_id="example-b",
+        role="serving",
+        transport="archive",
+        from_cache=False,
+        verified=True,
+        least_privilege=True,
+    )
+
+
 EXAMPLES = (_cached_table, _archived_table, _registry_object)
+EXAMPLES_V2 = (_serving_rows,)
+
+
+def _golden(examples: tuple[Callable[[], RetrievalMetadata], ...]) -> bytes:
+    records = [example().describe() for example in examples]
+    return (json.dumps(records, indent=2) + "\n").encode("utf-8")
 
 
 def test_the_described_records_match_the_golden_file_byte_for_byte() -> None:
-    records = [example().describe() for example in EXAMPLES]
-    expected = (json.dumps(records, indent=2) + "\n").encode("utf-8")
-    assert GOLDEN.read_bytes() == expected
+    assert GOLDEN.read_bytes() == _golden(EXAMPLES)
+
+
+def test_the_version_2_records_match_their_golden_file_byte_for_byte() -> None:
+    assert GOLDEN_V2.read_bytes() == _golden(EXAMPLES_V2)
 
 
 def test_the_record_is_schema_version_1_with_a_fixed_key_order() -> None:
     record = _cached_table().describe()
-    assert SCHEMA_VERSION == 1 and record["schema_version"] == 1
+    assert SCHEMA_VERSIONS == (1, 2) and SCHEMA_VERSION == 2
+    assert record["schema_version"] == 1 and _cached_table().schema_version == 1
     assert list(record) == [
         "schema_version",
         "dataset_id",
@@ -96,12 +130,45 @@ def test_the_record_is_schema_version_1_with_a_fixed_key_order() -> None:
     assert json.loads(json.dumps(record)) == record
 
 
+def test_a_record_of_rows_verified_by_content_is_schema_version_2() -> None:
+    metadata = _serving_rows()
+    record = metadata.describe()
+    assert metadata.schema_version == record["schema_version"] == 2
+    keys = list(_cached_table().describe())
+    assert list(record) == [*keys[:4], "content_sha256", *keys[4:]]
+    assert record["content_sha256"] == CONTENT and record["artifact_sha256"] == PARQUET
+    # The version is derived, never given: removing the hash makes the record version 1.
+    assert dataclasses.replace(metadata, content_sha256=None).schema_version == 1
+    # Python 3.13 raises TypeError here; 3.11 and 3.12 raise ValueError.
+    with pytest.raises((TypeError, ValueError), match="init=False"):
+        dataclasses.replace(metadata, schema_version=1)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"content_sha256": CONTENT[:12]}, "content_sha256 is a full lowercase SHA-256"),
+        ({"content_sha256": ""}, "content_sha256 is a full lowercase SHA-256"),
+        ({"role": "canonical"}, "rows read from a serving copy"),
+        ({"dataset_id": None}, "rows read from a serving copy"),
+        ({"catalog_sha256": None}, "rows read from a serving copy"),
+        ({"transport": "registry"}, "rows read from a serving copy"),
+        ({"transport": "cache", "from_cache": True}, "rows read from a serving copy"),
+    ],
+)
+def test_a_version_2_record_is_rows_read_from_a_serving_copy(
+    changes: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        dataclasses.replace(_serving_rows(), **changes)
+
+
 def test_the_metadata_is_frozen_and_keyword_only() -> None:
     metadata = _cached_table()
     with pytest.raises(dataclasses.FrozenInstanceError):
         metadata.size_bytes = 1  # type: ignore[misc]
     with pytest.raises(TypeError):
-        RetrievalMetadata(1, "x.y")  # type: ignore[call-arg]
+        RetrievalMetadata(1, "x.y")  # type: ignore[call-arg, arg-type]
     assert ROLES == ("canonical", "serving")
     assert TRANSPORTS == ("cache", "archive", "mirror", "registry")
 
@@ -109,7 +176,6 @@ def test_the_metadata_is_frozen_and_keyword_only() -> None:
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        ({"schema_version": 2}, "schema version 1 only"),
         ({"dataset_id": ""}, "dataset_id"),
         ({"catalog_sha256": "latest"}, "catalog_sha256 is a full lowercase SHA-256"),
         ({"artifact_sha256": PARQUET[:12]}, "artifact_sha256 is a full lowercase SHA-256"),

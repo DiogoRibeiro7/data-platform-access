@@ -65,6 +65,10 @@ OPTIONAL_IMPORTS: dict[str, frozenset[str]] = {
     # A7 placements, targets and router: no extra. ``targets`` reaches object storage only
     # through connectors (``resolve_object_store`` and its stores; boto3 through connectors),
     # and ``router`` reads connectors' provider registry and core's threshold policy.
+    #
+    # A7b content and serving: no extra. ``content`` reads Parquet with pyarrow and connectors'
+    # ``read_parquet_rows`` and hashes with core; ``serving`` reaches no service itself (a row
+    # reader is given to it), and registers no reader.
 }
 """Third-party top-level packages each named module may import, as an optional extra."""
 EXTRAS = {"pandas": "pandas", "polars": "polars"}

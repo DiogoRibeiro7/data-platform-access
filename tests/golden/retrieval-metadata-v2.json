@@ -1,0 +1,17 @@
+[
+  {
+    "schema_version": 2,
+    "dataset_id": "example-source.example_table",
+    "catalog_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "artifact_sha256": "0dd6adae9783bcb3ff7d598d642283f32751c06d5d3b2bedd48574220019b711",
+    "content_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "size_bytes": 37,
+    "policy": "preferred",
+    "provider_id": "example-b",
+    "role": "serving",
+    "transport": "archive",
+    "from_cache": false,
+    "verified": true,
+    "least_privilege": true
+  }
+]
