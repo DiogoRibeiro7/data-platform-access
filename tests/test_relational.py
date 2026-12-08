@@ -541,6 +541,34 @@ def test_a_ledger_content_mismatch_is_refused_before_any_row_is_read(
     _never_shown(raised.value)
 
 
+def test_a_ledger_entry_of_another_catalogue_is_refused_before_any_row_is_read(
+    tmp_path: Path, placed: Placed, server: FakeMySQL
+) -> None:
+    index = [row[0] for row in server.ledger_rows()].index(COUNTS)
+    other = "f" * 64
+    server.set_ledger(index, "catalog_sha256", other)
+    client = _client(tmp_path, placed, health={P2: Health.HEALTHY})
+    with pytest.raises(VerificationFailed, match=f"records the catalogue {other}") as raised:
+        _remote(client, placed)
+    assert f"base catalogue {placed.base.catalog_sha256}" in str(raised.value)
+    assert "No row of it was read" in str(raised.value)
+    assert _reads(server)[2:] == []
+    _never_shown(raised.value)
+    # Preferred moves on to the canonical Parquet, never to another entry.
+    result = client.relational.select(COUNTS, version=placed.version, policy="preferred")
+    assert result.records[0].provider_id == P1 and result.records[0].role == "canonical"
+    # A table that carries no base catalogue (ServingTable.catalog_sha256 None) is checked on
+    # its content hash alone; through the client, ServingTable.of always sets it.
+    source = _mixed()
+    assert publish_source(server, source).status == "published"
+    mixed = [row[0] for row in server.ledger_rows()].index(source.dataset_id)
+    server.set_ledger(mixed, "catalog_sha256", other)
+    expected, (names, rows) = _mixed_read(server, source, catalogue=False)
+    verify_rows(names, rows, expected)
+    with pytest.raises(VerificationFailed, match=f"records the catalogue {other}"):
+        _mixed_read(server, source)
+
+
 def test_the_ledger_row_count_is_checked_before_any_row_is_read(
     tmp_path: Path, placed: Placed, server: FakeMySQL
 ) -> None:
@@ -660,9 +688,10 @@ def _mixed(rows: tuple[tuple[object, ...], ...] = MIXED_ROWS) -> SourceTable:
 
 
 def _mixed_read(
-    server: FakeMySQL, source: SourceTable
+    server: FakeMySQL, source: SourceTable, *, catalogue: bool = True
 ) -> tuple[ExpectedContent, tuple[Sequence[str], Sequence[Sequence[object]]]]:
-    """Read the published ``source`` back with the reader, and what its rows must verify as."""
+    """Read the published ``source`` back with the reader, and what its rows must verify as;
+    without ``catalogue``, the table carries no base catalogue identity."""
     plan = PublicationPlan.build(source)
     table = ServingTable(
         dataset_id=source.dataset_id,
@@ -671,6 +700,7 @@ def _mixed_read(
         columns=MIXED_COLUMNS,
         rows=len(source.rows),
         size_bytes=1,
+        catalog_sha256=source.catalog_sha256 if catalogue else None,
     )
     location = rows_location(P2, plan.content_sha256, engine=ENGINE, format=FORMAT)
     reader = tidb_reader(_setting(), reader_settings(), True)

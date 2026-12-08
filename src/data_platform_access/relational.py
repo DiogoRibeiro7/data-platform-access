@@ -22,7 +22,8 @@ that ``verify`` gate:
 * A read opens a **read-only** ``MySQLClient`` (connectors' statement guard refuses anything
   but one read statement) and, through connectors' ``MySQLVerifier``, finds the ledger entry of
   exactly ``(dataset_id, parquet_sha256)``. The entry must be that table's, record the table's
-  ``content_sha256`` and its declared row count (within :data:`~data_platform_access.serving.
+  ``content_sha256``, its base catalogue's identity (``ServingTable.catalog_sha256``, when the
+  table carries one) and its declared row count (within :data:`~data_platform_access.serving.
   MAX_SERVING_ROWS`), or nothing is read: no other entry, table or version is ever used. The
   physical table is the entry's, quoted by connectors' ``quote_identifier``. Its column type
   families must be those connectors' ``PublicationPlan`` expects for the declared columns
@@ -139,7 +140,9 @@ def accepted_entry(verifier: MySQLVerifier, location: Location, table: ServingTa
 
     Exactly the entry of ``(table.dataset_id, table.parquet_sha256)`` is looked up, read-only;
     none is :class:`~data_platform_access.errors.ResolutionError`. An entry of another table or
-    Parquet pin, or one whose ``content_sha256`` or row count differs from the table's, is
+    Parquet pin, or one whose ``content_sha256`` or row count differs from the table's, or whose
+    ``catalog_sha256`` is not the table's base catalogue (when ``table.catalog_sha256`` is set,
+    as ``ServingTable.of`` sets it from the base entry), is
     :class:`~data_platform_access.errors.VerificationFailed`; a row count over
     :data:`~data_platform_access.serving.MAX_SERVING_ROWS` is
     :class:`~data_platform_access.errors.PolicyRefused`. No other entry is ever tried.
@@ -160,6 +163,13 @@ def accepted_entry(verifier: MySQLVerifier, location: Location, table: ServingTa
             table,
             f"its ledger records the content {entry.content_sha256}, not the table's "
             f"content_sha256 {table.content_sha256}",
+        )
+    if table.catalog_sha256 is not None and entry.catalog_sha256 != table.catalog_sha256:
+        raise _refused(
+            location,
+            table,
+            f"its ledger records the catalogue {entry.catalog_sha256}, not the table's base "
+            f"catalogue {table.catalog_sha256}",
         )
     if entry.rows > MAX_SERVING_ROWS:
         raise PolicyRefused(

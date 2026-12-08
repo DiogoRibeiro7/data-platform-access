@@ -121,8 +121,9 @@ All notable changes to this package are recorded here. Versions follow semantic 
   (TiDB, MySQL), engine `mysql` and format `table`, registered with `register_reader`.
   `MySQLTableReader` is the read-only mirror of connectors' MySQL publication `verify` gate: a
   read-only `MySQLClient` finds the ledger entry (`dpl_publications`) of exactly the table's
-  `(dataset_id, parquet_sha256)` with `MySQLVerifier`, refuses one whose `content_sha256` or row
-  count differs from the table's (`VerificationFailed`) or whose row count is over
+  `(dataset_id, parquet_sha256)` with `MySQLVerifier`, refuses one whose `content_sha256`, base
+  catalogue (`catalog_sha256`, when the table carries one) or row count differs from the
+  table's (`VerificationFailed`) or whose row count is over
   `MAX_SERVING_ROWS` (`PolicyRefused`), checks the copy's column type families against those
   connectors' `PublicationPlan` expects, all before any row is read, then reads the ledger's
   table whole with `MySQLVerifier.read_rows` in the declared column order, which A7b's

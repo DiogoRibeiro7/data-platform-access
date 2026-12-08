@@ -977,8 +977,10 @@ at import, and without it the reader's target is a `TargetError` naming the extr
 
 1. **The ledger entry.** Exactly the entry of the table's `(dataset_id, parquet_sha256)` is read
    with connectors' `MySQLVerifier.accepted`. None is a `ResolutionError`. An entry of another
-   table or pin, or one whose `content_sha256` is not the table's (the placement catalogue's), is
-   `VerificationFailed`; no other entry, table or version is ever tried.
+   table or pin, one whose `content_sha256` is not the table's (the placement catalogue's), or
+   one whose `catalog_sha256` is not the table's base catalogue (`ServingTable.catalog_sha256`,
+   which `ServingTable.of` sets from the base entry) is `VerificationFailed`; no other entry,
+   table or version is ever tried.
 2. **Limits.** The table's declared Parquet size and row count are checked against the client's
    limits before the target is opened (A7b); the ledger's row count must then be within
    `MAX_SERVING_ROWS` (`PolicyRefused`) and equal the declared count (`VerificationFailed`).
@@ -997,10 +999,9 @@ at import, and without it the reader's target is a `TargetError` naming the extr
    columns in order, the row count, then the content hash) and converts them to the declared
    Arrow types; any difference is `VerificationFailed`, naming the location by its logical names.
 
-The ledger also records the base catalogue the copy was published from (`catalog_sha256`). The
-serving-read contract (A7b's `ServingTable`) does not carry the base catalogue's identity, so the
-reader cannot compare it; the Parquet pin and the content hash, which it does check, fix the
-table's content.
+Every table the client reads carries its base catalogue's identity, so the ledger's
+`catalog_sha256` is always compared. A `ServingTable` built by hand without one (`None`) is
+checked on its Parquet pin, content hash and row count only.
 
 **Why filters apply after verification.** A subset of a table cannot be verified against the
 whole table's hash, so the whole table is read and verified on every read, then projected,
