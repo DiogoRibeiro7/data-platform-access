@@ -13,22 +13,28 @@ There is no silent upstream fallback. Every call runs under one explicit retriev
 names where it may read: `offline` reads the verified cache only and never builds a network
 client, and `canonical` reads the cache, then exactly one location: the accepted canonical
 archive, or for raw files the transport the caller selected. `local` reads exactly as
-`canonical`, and runs a federated query in a locked-down local DuckDB. No policy contacts an
-original source provider or switches to another location after a failure. There is no silent
+`canonical`, and runs a federated query in a locked-down local DuckDB. `preferred` and `remote`
+read the cache, then the locations a pinned placement catalogue lists, serving copies included,
+each verified: `remote` only the one the call names, and `preferred` another listed location
+only after a failure. No policy contacts an original source provider. Two things are not
+implemented: the `hybrid` policy, which is `PolicyNotSupported` and never replaced by another
+policy, and pushdown (ADR 0007's phase 2): filters, projections and federated queries run here,
+after verification, and nothing is sent to a remote engine. There is no silent
 version substitution either: a version is a full SHA-256 identity, never "latest", a pin that
 disagrees with its catalogue fails, and another version is never tried. Offline reads come from
 a verified cache: entries are content-addressed, re-hashed when read and written atomically, and
 a corrupt entry fails the read instead of being fetched again.
 
-Parts of the code are being extracted from
+Parts of the code are extracted from
 [`data-platform-lab`](https://github.com/DiogoRibeiro7/data-platform-lab) without its Git history,
 one pull request per area ([below](#modules)); [PROVENANCE.md](PROVENANCE.md) lists the source
-commit, the original path of every file and what changed. The cache, the policies, results
-and errors (A1), the registry transport (A2), the contracts (A3), the client (A4), the
-raw-file facade (A5), partitioned tables (A6), placements, targets and the router (A7),
-content hashes for serving copies (A7b), verified reads of serving copies in TiDB and MySQL
-(A8), in MongoDB (A9) and in DuckDB and MotherDuck (A10a), and federated queries with the
-`local` policy (A10b) are here; the subsections still marked "Planned" have not arrived.
+commit, the original path of every file and what changed. Version 0.1.0 holds the cache, the
+policies, results and errors (A1), the registry transport (A2), the contracts (A3), the client
+(A4), the raw-file facade (A5) and partitioned tables (A6). Version 0.2.0 adds placements,
+targets and the router (A7), content hashes for serving copies (A7b), verified reads of serving
+copies in TiDB and MySQL (A8), in MongoDB (A9) and in DuckDB and MotherDuck (A10a), federated
+queries with the `local` policy (A10b), a project layout for `materialise` (A11) and one rule
+for the serving readers' edge cases (A12).
 Its design and the migration it
 belongs to are described in the
 [data-platform-lab architecture records](https://github.com/DiogoRibeiro7/data-platform-lab/tree/main/docs/architecture),
@@ -82,9 +88,8 @@ DuckDB itself, when a query runs. Each module's extra is listed with its module.
 
 ## Modules
 
-Each area arrives in its own pull request, and each pull request fills in its own subsection
-here. A subsection marked "Planned" has not arrived yet; its module names are the plan's, and
-its pull request may refine them.
+Each area arrived in its own pull request, which filled in its own subsection here. Every
+subsection below is released: A1 to A6 in 0.1.0, A7 to A10b in 0.2.0.
 
 ### A1: cache, policy, result and errors
 
@@ -745,8 +750,9 @@ checks it, the independent proof of a placement catalogue against its canonical 
 contract the serving readers of A8 to A10 implement, wired into the client: `load` and `stream`
 read a serving copy of rows through whatever `RowReader` is registered for its engine and format,
 so a reader only registers itself and never touches the client or the router. No reader of rows
-is registered here: a `content_sha256` location is refused by the router's reader gate until one
-is.
+is registered here, but A8, A9 and A10a register the readers of their engines (TiDB and MySQL,
+MongoDB, DuckDB and MotherDuck; below); a `content_sha256` location whose engine and format have
+no registered reader is refused by the router's reader gate.
 
 | Module | Contents | Extra |
 |---|---|---|
@@ -1556,16 +1562,16 @@ Poetry:
 
 ```toml
 [tool.poetry.dependencies]
-data-platform-access = { git = "https://github.com/DiogoRibeiro7/data-platform-access.git", tag = "v0.1.0" }
-# or, with output libraries as extras (pandas, polars):
-# data-platform-access = { git = "https://github.com/DiogoRibeiro7/data-platform-access.git", tag = "v0.1.0", extras = ["pandas"] }
+data-platform-access = { git = "https://github.com/DiogoRibeiro7/data-platform-access.git", tag = "v0.2.0" }
+# or, with extras (pandas, polars, mysql, mongodb, duckdb; see Extras above):
+# data-platform-access = { git = "https://github.com/DiogoRibeiro7/data-platform-access.git", tag = "v0.2.0", extras = ["pandas"] }
 ```
 
 pip:
 
 ```sh
-pip install "data-platform-access @ git+https://github.com/DiogoRibeiro7/data-platform-access.git@v0.1.0"
-pip install "data-platform-access[pandas,polars] @ git+https://github.com/DiogoRibeiro7/data-platform-access.git@v0.1.0"
+pip install "data-platform-access @ git+https://github.com/DiogoRibeiro7/data-platform-access.git@v0.2.0"
+pip install "data-platform-access[pandas,polars] @ git+https://github.com/DiogoRibeiro7/data-platform-access.git@v0.2.0"
 ```
 
 Python 3.11 to 3.14.
@@ -1580,10 +1586,21 @@ poetry run mypy src tests
 poetry run pytest -q
 ```
 
-No test needs credentials, network access or a running service. CI runs the checks on Python
-3.11 to 3.14 on Linux and on Windows at both ends of that range, builds the wheel and sdist, and
-imports every module from the wheel in a clean environment, once without extras and once with
-each of `pandas`, `polars` and `duckdb`. A gitleaks scan checks every change for secrets.
+Every test but two needs no credentials, network access or running service. The two
+integration tests in `tests/integration` need a service, MongoDB 7 (`test_mongodb_service.py`)
+or MySQL 8.4 (`test_mysql_service.py`), and are skipped without it. They run only in CI,
+against service containers on the runner, with no secret and no network beyond the runner:
+MongoDB is reached by a literal local URI without a user, and MySQL by a writer identity and a
+`SELECT`-only reader identity with throwaway passwords that the job creates in its own
+container.
+
+CI runs the checks on Python 3.11 to 3.14 on Linux and on Windows at both ends of that range,
+builds the wheel and sdist, and imports every module from the wheel in a clean environment, once
+without extras and once with each of `pandas`, `polars` and `duckdb`. Its `mongodb` job runs the
+MongoDB test against a `mongo:7` service container. The `Relational integration` workflow
+([`.github/workflows/relational-integration.yml`](.github/workflows/relational-integration.yml),
+on pull requests and pushes to `main`) runs the MySQL test, Scenario B, against a `mysql:8.4`
+service container. Neither uses a secret. A gitleaks scan checks every change for secrets.
 
 ## Licence
 

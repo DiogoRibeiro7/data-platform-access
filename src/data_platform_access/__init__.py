@@ -15,6 +15,6 @@ Every read is verified against a SHA-256 identity. Nothing falls back silently t
 source or to another version, and reads from the verified local cache work offline.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = ["__version__"]
