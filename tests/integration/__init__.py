@@ -1,1 +1,1 @@
-"""Integration tests against a local service container, skipped unless its CI job runs them."""
+"""Integration tests: each runs only in a CI job that starts its service; skipped elsewhere."""

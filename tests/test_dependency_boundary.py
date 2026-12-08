@@ -80,6 +80,10 @@ OPTIONAL_IMPORTS: dict[str, frozenset[str]] = {
     # extra) and MotherDuck only through connectors' ``analytical.engine``, which imports DuckDB
     # when a session opens; it checks that DuckDB is installed with ``importlib.util.find_spec``,
     # which imports nothing.
+    #
+    # A9 documents: no import of the mongodb extra. ``documents`` reaches PyMongo only through
+    # connectors' ``MongoDocumentStore`` (which imports it on first use) and checks that it is
+    # installed with ``importlib.util.find_spec``, which imports nothing.
 }
 """Third-party top-level packages each named module may import, as an optional extra."""
 EXTRAS = {"pandas": "pandas", "polars": "polars"}

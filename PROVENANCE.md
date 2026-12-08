@@ -417,10 +417,41 @@ Tests:
 | `tests/integration/__init__.py`, `tests/integration/conftest.py` | - | new: the integration tests' package, and the `mysql_service` marker |
 | `tests/integration/test_mysql_service.py` | - | new; skipped unless `DATA_PLATFORM_ACCESS_MYSQL_SERVICE=1`. Both example tables published to a real MySQL server with connectors' writer path, the reader refused a write by the server, and each read under `remote` through `tidb:reader`, verified; the network guard allows the service's address only |
 | `tests/test_dependency_boundary.py` | - | A8 lines: the comment in `OPTIONAL_IMPORTS` (no import of its own) |
-| `README.md` | - | A8 lines: the A8 subsection; outside it, the `mysql` row of the extras table, the sentence after that table (the four extras), and the introduction's list of what has arrived (A8, and A10a, merged before it) |
+| `tests/test_package.py` | - | A8 lines: the `pymysql` requirement and the `mysql` extra in the extras test |
+| `README.md` | - | A8 lines: the A8 subsection; outside it, the `mysql` row of the extras table, the sentence after that table (the five extras), and the introduction's list of what has arrived (A8, and A9 and A10a, merged before it) |
 | `CHANGELOG.md` | - | A8 entries under `[Unreleased]`, after A7b's |
 | `.github/workflows/ci.yml` | - | A8 section of the import check: from the installed wheel without the extra, the reader registered, no driver imported or installed, the writer role refused, a reader target refused naming the `mysql` extra, and a bad limit refused before anything is read |
 | `.github/workflows/relational-integration.yml` | - | new: the `mysql:8.4` service container job (a writer identity, a `SELECT`-only reader identity, TLS off for the loopback host through connectors' flags, throwaway passwords, no secret, `pull_request` and `push` only) that runs `tests/integration` |
+
+## A9: document reads
+
+New code. The lab reads no serving copy. What it reads is connectors' at its tag `v0.2.0`:
+`document/publication.py` (`DocumentPlan`, `verify`, `publish`, `LEDGER`),
+`document/mongodb/store.py` (`MongoDocumentStore`, `load_driver`) and
+`document/mongodb/settings.py` (`resolve_mongodb`, `MongoSettings`), with core's
+`documents/contracts.py` (`DocumentContract`) and `config/providers.py`
+(`Capability.DOCUMENT_STORE`) at `v0.2.0` and the lakehouse's `archive.source.source_from_catalog`
+at `v0.2.0`. These were read and are called (`publish`, `DocumentPlan` and `source_from_catalog`
+in tests only), never copied: `read_documents` is the read-only mirror of `verify`'s gates.
+Connectors' `tests/test_document_mongodb_atlas.py` at `v0.2.0` was read for the shape of its
+fake PyMongo.
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `src/data_platform_access/documents.py` | - | new: `MongoRowReader`, `mongodb_reader` and its registration (`READER`), `read_documents` and `DocumentSource`, `document_contract`, `entry_contract`, `require_driver`, `Documents.find`, `DocumentPage`, and the page token |
+| `src/data_platform_access/serving.py` | - | A9 lines: `ServingTable.keys`, filled by `ServingTable.of` (the base catalogue's identity is A10a's `ServingTable.catalog_sha256`) |
+| `src/data_platform_access/client.py` | - | A9 lines: the `DataClient.documents` property (importing the module on first use) and its `TYPE_CHECKING` import |
+| `pyproject.toml`, `poetry.lock` | - | A9 lines: the optional `pymongo` `>=4.10,<5.0` and the `mongodb` extra; the lock adds PyMongo and dnspython, both optional |
+| `tests/test_documents.py` | - | new; sockets blocked. The registration; targets other than `mongodb:reader`, unusable and legacy settings, least privilege, PyMongo missing (in process and in a fresh interpreter), building a reader requesting nothing; a typed table through connectors' `publish` and `read_documents` with the exact operations; every ledger, validator, count and document refusal at the first difference, what a ledger need not record, the limits, a table without a document form; `find`'s arguments before any read, undeclared columns before the table is read, canonical, offline and serving documents equal, equality filters, tokens, least privilege, store errors, the extra, errors without settings |
+| `tests/acceptance/test_scenario_c.py` | - | new; sockets blocked. Scenario C: connectors' `publish` into a recording server, a placement catalogue with a content receipt, pages, tokens and metadata under `remote` and `preferred` equal to the canonical read, the filter and projection never reaching the server, foreign tokens, and one changed document, another validator, an extra document and other ledger content refused |
+| `tests/support/fake_mongo.py` | - | new, written here: the driver namespace and the classes' method signatures follow connectors' test fake; the recording of every operation, the validator enforcement and the naive UTC dates are new |
+| `tests/support/document_archive.py` | - | new: publishing an example base with connectors' `publish` (`publish_documents`, `publish_with`), its placement catalogue and target settings; example values only |
+| `tests/integration/__init__.py`, `tests/integration/conftest.py`, `tests/integration/test_mongodb_service.py` | - | new: the `mongodb_service` marker and the test CI's `mongodb` job runs against a `mongo:7` service container; skipped elsewhere |
+| `tests/test_package.py` | - | A9 lines: the `pymongo` requirement and the `mongodb` extra in the extras test |
+| `tests/test_dependency_boundary.py` | - | A9 lines: the comment in `OPTIONAL_IMPORTS` (no import of the extra) |
+| `README.md` | - | A9 lines: the A9 subsection; outside it, the `mongodb` row of the extras table |
+| `CHANGELOG.md` | - | A9 entries under `[Unreleased]`, after A7b's |
+| `.github/workflows/ci.yml` | - | A9 lines: the import check's A9 section (no driver loaded, the reader registered, `DependencyError` naming the extra without PyMongo), and the `mongodb` job |
 
 ## A10a: analytical reads
 
