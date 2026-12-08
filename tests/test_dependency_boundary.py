@@ -69,6 +69,10 @@ OPTIONAL_IMPORTS: dict[str, frozenset[str]] = {
     # A7b content and serving: no extra. ``content`` reads Parquet with pyarrow and connectors'
     # ``read_parquet_rows`` and hashes with core; ``serving`` reaches no service itself (a row
     # reader is given to it), and registers no reader.
+    #
+    # A9 documents: no import of the mongodb extra. ``documents`` reaches PyMongo only through
+    # connectors' ``MongoDocumentStore`` (which imports it on first use) and checks that it is
+    # installed with ``importlib.util.find_spec``, which imports nothing.
 }
 """Third-party top-level packages each named module may import, as an optional extra."""
 EXTRAS = {"pandas": "pandas", "polars": "polars"}

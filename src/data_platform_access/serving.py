@@ -100,6 +100,12 @@ class ServingTable:
     """The declared row count."""
     size_bytes: int
     """The Parquet artifact's declared size."""
+    keys: tuple[str, ...] = ()
+    """A9: the declared key, the base entry's grain, in order (a document's ``_id`` is made of
+    it, and a document collection's validator depends on it); empty when not given."""
+    base_catalog_sha256: str | None = None
+    """A9: the base catalogue's identity (the entry's ``catalog_sha256``), which providers'
+    ledgers record as ``catalog_sha256``; ``None`` when not given."""
 
     @classmethod
     def of(cls, placement: Placement) -> ServingTable:
@@ -119,6 +125,8 @@ class ServingTable:
             columns=tuple(entry.definition.columns),
             rows=entry.rows,
             size_bytes=entry.size_bytes,
+            keys=tuple(entry.definition.grain),
+            base_catalog_sha256=entry.catalog_sha256,
         )
 
     @property

@@ -115,6 +115,39 @@ All notable changes to this package are recorded here. Versions follow semantic 
   `schema_version` is now derived from the record, and no longer a constructor argument (0.1.0
   accepted only `1` there).
 
+<!-- A9 document reads: documents -->
+
+- `data_platform_access.documents`: verified reads of a table's MongoDB serving copy (engine
+  `mongodb`, format `documents`), the one connectors' document publication writes. The reader,
+  `MongoRowReader`, is registered with `register_reader` for that engine and format and the
+  `document-store` capability; its target is `DATA_PLATFORM_TARGET_<PROVIDER>=mongodb:reader`,
+  with connectors' MongoDB settings resolved from the client's environment only (no settings
+  file, no legacy name) when the location is about to be read. `read_documents` mirrors
+  connectors' `verify` gate, read-only: the ledger entry of exactly the table's pin (content,
+  base catalogue, document count, collection; the collection comes from the ledger), the
+  collection's validator against the contract, the count against the limit and the declared
+  rows, all before any document is read; then every document, one more than counted refused,
+  each converted back to a row by core's `DocumentContract`, verified whole against the
+  content hash. `least_privilege` is false with connectors' one database user (and refused when
+  least privilege is required), none without one.
+- `client.documents.find(dataset, *, version, filter=None, projection=None, limit=100,
+  page_token=None, policy=None, provider=None) -> Retrieved[DocumentPage]`: a page of a pinned
+  table's documents, in key order, the same whichever location served them (the MongoDB serving
+  copy through the router under `preferred` and `remote`, the canonical Parquet under
+  `canonical` and `offline`). The filter (equality on declared columns), the projection and the
+  page are applied after verification and never sent to the server; query operators (`$`, `.`)
+  are refused before anything is read. Page tokens are opaque, bound to the dataset, version,
+  filter and projection, and hold no host, collection or credential. `DocumentPage`
+  (`documents`, `next_page_token`, `total`).
+- `ServingTable.keys` and `ServingTable.base_catalog_sha256` (the base entry's grain and
+  catalogue identity, filled by `ServingTable.of`), which a document contract needs.
+- The `mongodb` extra (PyMongo `>=4.10,<5.0`, connectors' constraint), reached only through
+  connectors' store; without it, building the reader raises `DependencyError` naming
+  `data-platform-access[mongodb]`.
+- Scenario C as an acceptance test, against a recording in-memory server and connectors' own
+  `publish`, and a CI job that runs connectors and access against a `mongo:7` service container
+  (`tests/integration`, marked `mongodb_service`, skipped elsewhere).
+
 ## [0.1.0] - 2026-12-07
 
 First version: the retrieval policies and the verified cache, the public-registry transport for

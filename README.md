@@ -898,6 +898,117 @@ register_reader(ReaderSpec("example-sql", "table", Capability.RELATIONAL_SQL, ex
 - **Metadata.** Version 1 records and goldens are unchanged; version 2 is frozen in
   `tests/golden/retrieval-metadata-v2.json`.
 
+### A9: document reads
+
+Verified reads of a table's MongoDB serving copy, the one data-platform-connectors' document
+publication writes, and pages of a pinned table's documents. The reader registers itself for
+engine `mongodb` and format `documents` and is reached through the router like any serving
+copy, so `load` and `stream` read such a copy as rows as well; neither the router nor the
+generic read path changed.
+
+| Module | Contents | Extra |
+|---|---|---|
+| `data_platform_access.documents` | `MongoRowReader` (a `serving.RowReader`) and its factory `mongodb_reader(setting, environ, require_least_privilege)`, registered as `READER`, `ReaderSpec("mongodb", "documents", Capability.DOCUMENT_STORE, mongodb_reader)`; `read_documents(source, location, table, *, max_rows=MAX_SERVING_ROWS) -> (names, rows)` over any `DocumentSource` (connectors' `MongoDocumentStore` is one); `document_contract(dataset_id, columns, keys, *, catalog_sha256, parquet_sha256)` and `entry_contract(entry)`; `Documents` (`client.documents`) with `find`; `DocumentPage`; `require_driver()`; `DEFAULT_LIMIT` (100), `MAX_LIMIT` (1000) | `mongodb` (PyMongo, reached only through connectors' store) |
+| `data_platform_access.serving` | A9 lines: `ServingTable.keys` (the base entry's grain) and `ServingTable.base_catalog_sha256`, filled by `ServingTable.of` | none |
+| `data_platform_access.client` | A9 lines: the `DataClient.documents` property, which imports the module on first use | none |
+
+The `mongodb` extra installs PyMongo `>=4.10,<5.0`, connectors' own constraint. Importing the
+module imports no driver; building a reader without PyMongo raises DataExcept's
+`DependencyError` naming `data-platform-access[mongodb]`.
+
+**Pages of documents.**
+
+```python
+page = client.documents.find(
+    "example.counts",
+    version=placements_sha256,  # or a v1/v2 catalogue identity, read as `load` reads it
+    filter={"region": "north"},  # equality on declared columns, after verification
+    projection=["count"],  # declared columns kept besides _id
+    limit=100,  # 1 to 1000
+    policy="remote",
+    provider="example-docs",
+)
+page.value.documents  # tuple of dicts: _id and the fields, in key order
+page.value.total  # documents matching the filter, over every page
+page.value.next_page_token  # pass back as page_token for the next page, or None
+page.metadata  # the read's record, as load's: provider, role, content_sha256, least privilege
+```
+
+`find(dataset, *, version, filter=None, projection=None, limit=100, page_token=None,
+policy=None, provider=None) -> Retrieved[DocumentPage]`. Under `preferred` and `remote` it reads
+through the router as `load` does, which may reach the verified MongoDB serving copy; under
+`canonical` and `offline` it reads the canonical Parquet (`offline` from the cache only, never
+building a target). Either way the verified rows become documents through one contract,
+connectors' and core's `DocumentContract.to_document`, rebuilt from the base entry's declared
+columns and grain without reading the Parquet, and are ordered by key, so a version's documents,
+pages and tokens are the same whichever location served them.
+
+**Why filters are applied here.** A subset of a collection cannot be verified against the
+table's content hash, so the whole collection is read and verified first; the filter, the page
+and the projection are then applied in this process. Nothing of the query is ever sent to the
+server: the filter is equality on declared columns only (no operators: a key or field holding
+`$` or `.`, an operator mapping or a collection as a value are refused before anything is read,
+and an undeclared column before the table is read), and the reads ask MongoDB for the same
+operations with or without it. A page token is opaque: an offset bound to a SHA-256 of the
+dataset, version, filter and projection, holding no host, collection, provider or credential;
+a token of another query, version or dataset is refused before anything is read.
+
+**The target.** `DATA_PLATFORM_TARGET_<PROVIDER>=mongodb:reader` exactly (any other argument,
+such as `writer` or a URI, is a `TargetError` naming the setting only). The connection is
+connectors' MongoDB settings (`MONGODB_HOST`, `MONGODB_USERNAME`, `MONGODB_PASSWORD`,
+`MONGODB_DATABASE`, or a literal `MONGODB_URI` of a local deployment), resolved by connectors'
+`resolve_mongodb` from the client's environment when the location is about to be read: no
+settings file, no legacy name, nothing from the catalogue. Unusable settings are a
+`TargetError` naming them. Connectors' settings have one database user, which publishes as well,
+so a reader with a user has `least_privilege` false (none without a user), and
+`require_least_privilege` refuses it (`PolicyRefused`), before anything is requested.
+
+**What is verified, in order, before a row is returned.** The mirror of connectors' `verify`
+gate, read-only:
+
+1. The ledger (`dpl_publications`) entry of exactly `<dataset>@<parquet sha256>`: its
+   `content_sha256` must be the table's (the placement's); its `catalog_sha256`, `dataset_id`,
+   `parquet_sha256` and document count, when recorded, the base catalogue's and the table's;
+   and it must name a collection a publication writes. The collection is taken from the ledger,
+   never from the catalogue.
+2. The collection's validator (or, for a store that enforces the contract itself, the recorded
+   contract) must equal the contract's `$jsonSchema`.
+3. The collection's count must be within `MAX_SERVING_ROWS` (`PolicyRefused`) and equal the
+   declared row count.
+4. Only then are the documents read, one more than counted asked for and refused; each becomes a
+   row through `DocumentContract.to_row` (an extra or missing field, or an `_id` that is not its
+   key, is refused), and `read_serving` verifies the rows whole against `content_sha256`.
+
+A difference is `VerificationFailed` (steps 1 to 3 before any document is read), naming the
+location by its logical names only, so `preferred` moves on to the next location and `remote`
+tries nothing else; an error of the store is a `ResolutionError` naming only its type. No host,
+user, database, collection, URI or query string appears in an error. The reader never writes,
+creates or drops anything.
+
+**What it guarantees**, each tested in [`tests/test_documents.py`](tests/test_documents.py) and
+the Scenario C acceptance test
+[`tests/acceptance/test_scenario_c.py`](tests/acceptance/test_scenario_c.py), where connectors'
+own `publish` writes every table of an example base into a recording in-memory server
+([`tests/support/fake_mongo.py`](tests/support/fake_mongo.py)) and sockets are blocked:
+
+- **One set of documents.** Pages, tokens and documents under `remote` and `preferred` equal
+  those of the canonical Parquet under `canonical` and `offline`; `load` of the serving copy
+  equals the canonical read; dates, timestamps, booleans and NULLs read back as published.
+- **Refused copies.** One changed document, another validator, an extra document and a ledger
+  that records other content are each `VerificationFailed` under `remote` (the last three before
+  any document is read), and `preferred` reads the canonical Parquet instead.
+- **Read-only, whole and unfiltered.** The server records only reads; the recorded operations are
+  identical with and without a filter or projection; `$` keys and projections, bad limits and
+  foreign tokens are refused before any read.
+- **Targets.** Only `mongodb:reader`; settings from the environment only; least privilege;
+  `offline` never builds a target and `canonical` never reads the serving copy; without PyMongo
+  the extra is named.
+- **A real server.** CI's `mongodb` job starts a `mongo:7` service container, publishes with
+  connectors' store over PyMongo and reads under `remote`
+  ([`tests/integration/test_mongodb_service.py`](tests/integration/test_mongodb_service.py), marked
+  `mongodb_service` and skipped elsewhere): only read commands are sent, and a changed document is
+  refused. It uses no secret and no hosted deployment.
+
 ## Installation
 
 Releases are annotated Git tags `vX.Y.Z` on `main`; there is no PyPI release

@@ -26,10 +26,14 @@ pyarrow = ">=17.0.0"
 # (tests/test_dependency_boundary.py).
 pandas = { version = ">=2.2,<4.0", optional = true }
 polars = { version = ">=1.0,<3.0", optional = true }
+# A9: the driver of MongoDB serving copies (data_platform_access.documents), with the constraint
+# of connectors' own mongodb extra. Only connectors' MongoDB store imports it, on first use.
+pymongo = { version = ">=4.10,<5.0", optional = true }
 
 [tool.poetry.extras]
 pandas = ["pandas"]
 polars = ["polars"]
+mongodb = ["pymongo"]
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=8.0"
