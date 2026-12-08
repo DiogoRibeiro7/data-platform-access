@@ -599,6 +599,57 @@ jobs:
 
           check_content()
 
+          # A8 relational reads: no extra here (the mysql extra is exercised by the relational
+          # integration workflow). From the installed wheel: importing every module registered
+          # the reader of mysql/table locations and imported no driver; its factory refuses the
+          # writer role, and, without PyMySQL, a reader target with an error naming the mysql
+          # extra; select refuses a bad limit before anything is read.
+          def check_relational():
+              import tempfile
+              from pathlib import Path
+
+              from data_platform_core.config.providers import Capability
+
+              from data_platform_access import relational
+              from data_platform_access.cache import CacheConfig
+              from data_platform_access.client import DataClient
+              from data_platform_access.targets import (
+                  TargetError,
+                  TargetRefused,
+                  TargetSetting,
+                  reader_for,
+              )
+
+              assert "pymysql" not in sys.modules, "a module imported the driver eagerly"
+              assert importlib.util.find_spec("pymysql") is None
+              assert not relational.driver_installed()
+              spec = reader_for("mysql", "table")
+              assert spec is not None and spec.factory is relational.tidb_reader
+              assert spec.capability is Capability.RELATIONAL_SQL
+              variable = "DATA_PLATFORM_TARGET_EXAMPLE_B"
+              for role, refusal in (("writer", TargetRefused), ("reader", TargetError)):
+                  try:
+                      relational.tidb_reader(
+                          TargetSetting("example-b", variable, "tidb", role), {}, False
+                      )
+                  except refusal as error:
+                      assert role == "writer" or "mysql extra" in str(error), str(error)
+                  else:
+                      raise AssertionError(f"a tidb:{role} reader was built")
+              with tempfile.TemporaryDirectory() as directory:
+                  root = Path(directory)
+                  config = CacheConfig(raw_dir=root / "raw", curated_dir=root / "curated")
+                  client = DataClient(cache=config)
+                  try:
+                      client.relational.select("example.counts", version="a" * 64, limit=0)
+                  except TypeError:
+                      pass
+                  else:
+                      raise AssertionError("a limit of 0 was accepted")
+
+
+          check_relational()
+
           # A9 document reads: the mongodb extra. From the installed wheel: importing the
           # documents module loads no driver and registers the reader of mongodb/documents
           # locations; a reader built without PyMongo is a DependencyError naming the extra, and

@@ -159,6 +159,7 @@ from data_platform_access.policy import (
     require_supported,
 )
 from data_platform_access.raw import RawFiles, RawTransportFactory
+from data_platform_access.relational import Relational
 from data_platform_access.result import RetrievalMetadata, Retrieved, Role
 from data_platform_access.router import Request, Router
 from data_platform_access.targets import (
@@ -840,6 +841,7 @@ class DataClient:
         self._router = router
         self._raw = RawFiles(cache, transport=raw_transport, policy=self._policy)
         self._tables = Tables(self)
+        self._relational = Relational(self)  # A8
 
     @classmethod
     def from_env(
@@ -892,6 +894,11 @@ class DataClient:
     def tables(self) -> Tables:
         """Partitioned tables, read through the same cache, archive and policy."""
         return self._tables
+
+    @property
+    def relational(self) -> Relational:
+        """Tables read as from SQL, verified (A8): ``select``, through the same router."""
+        return self._relational
 
     @property
     def analytics(self) -> Analytics:

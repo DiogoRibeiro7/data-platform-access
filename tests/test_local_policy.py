@@ -155,6 +155,32 @@ def test_every_client_read_under_local_is_the_canonical_read(
     assert done["local"][1], "the archive was read"
 
 
+def test_relational_and_document_reads_under_local_are_the_canonical_reads(
+    tmp_path: Path, published: Published, recorded: Recorded
+) -> None:
+    """A8's ``relational.select`` and A9's ``documents.find`` read through the client's session,
+    so ``local`` reaches them as ``canonical`` does: from the canonical Parquet."""
+    version = published.catalog_sha256
+
+    def reads(client: DataClient) -> list[object]:
+        selected = client.relational.select(COUNTS, version=version, limit=2)
+        found = client.documents.find(OBSERVATIONS, version=version)
+        return [
+            selected.value.to_pylist(),
+            _described(selected),
+            found.value,
+            _described(found),
+            [record.policy.value for record in (*selected.records, *found.records)],
+        ]
+
+    done = _both(tmp_path, published.archive, recorded, reads)
+    (canonical, canonical_reads), (local, local_reads) = done["canonical"], done["local"]
+    assert local_reads == canonical_reads and local_reads
+    assert local[:4] == canonical[:4]
+    assert local[0] and local[2].total
+    assert (canonical[4], local[4]) == (["canonical"] * 2, ["local"] * 2)
+
+
 def test_partitions_under_local_are_read_as_under_canonical(
     tmp_path: Path, partitioned: PublishedPartitions, recorded: Recorded
 ) -> None:

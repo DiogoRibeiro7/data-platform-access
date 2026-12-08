@@ -115,6 +115,34 @@ All notable changes to this package are recorded here. Versions follow semantic 
   `schema_version` is now derived from the record, and no longer a constructor argument (0.1.0
   accepted only `1` there).
 
+<!-- A8 relational reads: relational -->
+
+- `data_platform_access.relational`: the reader of serving copies in MySQL-protocol databases
+  (TiDB, MySQL), engine `mysql` and format `table`, registered with `register_reader`.
+  `MySQLTableReader` is the read-only mirror of connectors' MySQL publication `verify` gate: a
+  read-only `MySQLClient` finds the ledger entry (`dpl_publications`) of exactly the table's
+  `(dataset_id, parquet_sha256)` with `MySQLVerifier`, refuses one whose `content_sha256`, base
+  catalogue (`catalog_sha256`, when the table carries one) or row count differs from the
+  table's (`VerificationFailed`) or whose row count is over
+  `MAX_SERVING_ROWS` (`PolicyRefused`), checks the copy's column type families against those
+  connectors' `PublicationPlan` expects, all before any row is read, then reads the ledger's
+  table whole with `MySQLVerifier.read_rows` in the declared column order, which A7b's
+  `read_serving` verifies against the content hash. Its factory, `tidb_reader`, takes the target
+  `tidb:reader` and resolves connectors' TiDB reader role from the environment only; `tidb:writer`
+  and `tidb:admin`, and a reader user that is the writer's, are `TargetRefused`. Nothing is
+  written.
+- `DataClient.relational` and `Relational.select(dataset, *, version, columns=(), filters=(),
+  limit=None, policy=None, provider=None)`: a table read as `load` reads it, through the same
+  router and policies, returned as Arrow in one order whatever the location (every column,
+  ascending, nulls last), with the projection, filters and `limit` applied after verification
+  and never sent to the server.
+- The `mysql` extra (PyMySQL, the driver of connectors' `mysql` extra, with its constraint;
+  locked at 1.2.4). Connectors import it when a reader first connects; without it the reader's
+  target is an error naming the extra.
+- Scenario B as an acceptance test, against an in-memory MySQL-protocol server that connectors'
+  own `publish` writes to; and a `Relational integration` workflow that runs it against a
+  `mysql:8.4` service container with a `SELECT`-only reader identity, skipped elsewhere.
+
 <!-- A9 document reads: documents -->
 
 - `data_platform_access.documents`: verified reads of a table's MongoDB serving copy (engine

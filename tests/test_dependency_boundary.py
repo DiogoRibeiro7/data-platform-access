@@ -70,6 +70,12 @@ OPTIONAL_IMPORTS: dict[str, frozenset[str]] = {
     # ``read_parquet_rows`` and hashes with core; ``serving`` reaches no service itself (a row
     # reader is given to it), and registers no reader.
     #
+    # A8 relational reads: no import of its own. ``relational`` reaches TiDB and MySQL only
+    # through connectors (``resolve_tidb``, ``pymysql_connector``, ``MySQLClient``,
+    # ``MySQLVerifier``); connectors' ``pymysql_connector`` imports PyMySQL, access's and
+    # connectors' ``mysql`` extra, when a reader first connects. ``relational`` only asks
+    # whether it is installed (``importlib.util.find_spec``), so that its error names the extra.
+    #
     # A10a analytical: no import of its own. ``analytical`` reaches DuckDB (the ``duckdb``
     # extra) and MotherDuck only through connectors' ``analytical.engine``, which imports DuckDB
     # when a session opens; it checks that DuckDB is installed with ``importlib.util.find_spec``,
