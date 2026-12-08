@@ -469,13 +469,31 @@ def test_a_ledger_entry_that_differs_is_refused_before_the_table_is_read(
         assert value not in str(raised.value)
 
 
-def test_a_table_without_its_base_catalogue_is_refused(copies: Copies, copy: Path) -> None:
+def test_a_table_that_names_no_base_catalogue_is_refused_before_anything_is_read(
+    copies: Copies, copy: Path, statements: Statements
+) -> None:
     placement, table = _serving(copies.older, COUNTS)
     assert table.catalog_sha256 == copies.older.base.catalog_sha256
-    reader, setting = _local(copy)
+    local, setting = _local(copy)
+    connected: list[str] = []
+
+    def connector() -> Any:
+        connected.append(P2)
+        return local.connector()
+
+    reader = dataclasses.replace(local, connector=connector)
     unknown = dataclasses.replace(table, catalog_sha256=None)
-    with pytest.raises(VerificationFailed, match="base catalogue is not known"):
+    with pytest.raises(VerificationFailed, match="names no base catalogue") as raised:
         reader.read_rows(setting, placement.locations[1], unknown)
+    assert "so the ledger's catalogue cannot be checked. Nothing was read." in str(raised.value)
+    assert raised.value.locations == (f"location {P2} (serving, duckdb/table)",)
+    _never_shown(raised.value, str(copy))
+    # No connection, no statement and so no ledger query: nothing at all was read.
+    assert connected == [] and statements.queries == [] and statements.writes == []
+    # The same reader connects and asks the ledger first when the table names its catalogue.
+    reader.read_rows(setting, placement.locations[1], table)
+    assert connected == [P2]
+    assert any(f'"{LEDGER}"' in sql for sql in statements.queries), statements.queries
 
 
 def test_two_entries_for_the_pin_are_refused_and_none_is_chosen(

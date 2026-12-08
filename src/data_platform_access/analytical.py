@@ -31,9 +31,13 @@ This module registers the :class:`~data_platform_access.serving.RowReader` of th
 Nothing is opened, and no setting is resolved, until the client reads the location; then every
 read opens a new session, which is closed when the read ends, whether it succeeded or not.
 
-**The read** (:meth:`AnalyticalReader.read_rows`), the same for both kinds, in one read-only
-session (connectors' ``AnalyticalEngine`` with ``read_only=True``, which accepts exactly one
-``SELECT`` per call, by DuckDB's own parser, and refuses ``execute`` and transactions):
+**The read** (:meth:`AnalyticalReader.read_rows`), the same for both kinds. A table that names
+no base catalogue (``ServingTable.catalog_sha256`` is ``None``) is
+:class:`~data_platform_access.errors.VerificationFailed` before any session is opened, as every
+serving reader refuses it: the ledger's catalogue could not be checked. Otherwise, in one
+read-only session (connectors' ``AnalyticalEngine`` with ``read_only=True``, which accepts
+exactly one ``SELECT`` per call, by DuckDB's own parser, and refuses ``execute`` and
+transactions):
 
 1. the ledger entry for exactly the table's ``(dataset_id, parquet_sha256)``, by a parameterised
    ``SELECT`` over connectors' ``LEDGER``, quoted with connectors' ``quote``. Another entry, and
@@ -191,6 +195,16 @@ def _entries(
     )
 
 
+def _require_catalogue(location: Location, table: ServingTable) -> None:
+    """A table that names no base catalogue is refused before any session is opened."""
+    if table.catalog_sha256 is None:
+        raise VerificationFailed(
+            f"The {location.label} of {table.dataset_id} is refused: the table names no base "
+            "catalogue, so the ledger's catalogue cannot be checked. Nothing was read.",
+            locations=(location.label,),
+        )
+
+
 def _check_entry(entry: _Entry, location: Location, table: ServingTable) -> None:
     """The entry must record the table's content hash, base catalogue and row count."""
     if entry.content_sha256 != table.content_sha256:
@@ -198,9 +212,6 @@ def _check_entry(entry: _Entry, location: Location, table: ServingTable) -> None
             "its provider's ledger records another content hash for this Parquet SHA-256 than "
             f"the table's content_sha256 {table.content_sha256}"
         )
-        raise _failed(location, table, reason)
-    if table.catalog_sha256 is None:
-        reason = "the table's base catalogue is not known, so its ledger's cannot be checked"
         raise _failed(location, table, reason)
     if entry.catalog_sha256 != table.catalog_sha256:
         reason = (
@@ -351,7 +362,8 @@ class AnalyticalReader:
         """Read every row of ``table``'s copy at ``location``, read-only: names and rows.
 
         ``setting`` is the target setting the reader was built from; what the read needs of it
-        was kept then. The steps are the module docstring's; the session is closed whatever
+        was kept then. The steps are the module docstring's: a table that names no base
+        catalogue is refused before the session is opened, and the session is closed whatever
         happens. The rows are not verified here:
         :func:`~data_platform_access.serving.read_serving` verifies them before returning any.
         """
@@ -368,6 +380,7 @@ class AnalyticalReader:
                 f"This reader reads the {ENGINE}/{FORMAT} locations of provider "
                 f"{self.provider_id}, not {location.label}."
             )
+        _require_catalogue(location, table)
         with self.engine() as engine:
             return _read(engine, self.database, self.schema, location, table)
 

@@ -49,6 +49,7 @@ from data_platform_access.errors import (
 )
 from data_platform_access.placements import TablePlacement
 from data_platform_access.policy import Policy
+from data_platform_access.result import Retrieved
 from data_platform_access.router import Router
 from data_platform_access.targets import TARGETS_VARIABLE, Targets, target_variable
 
@@ -377,8 +378,62 @@ def test_a_version_that_is_not_a_placement_catalogue_is_never_substituted(
     assert opened.targets == []
 
 
+def test_local_proves_what_canonical_proves_from_the_same_locations(
+    tmp_path: Path, verifiable: Verifiable, opened: Opened, recorded: Recorded
+) -> None:
+    # local reads exactly as canonical (CANONICAL_READS). Each client has a cache of its own: the
+    # same archive objects and canonical artifacts are read, in the same order, and the report
+    # and records differ in their policy only.
+    results: dict[str, Retrieved[dict[str, object]]] = {}
+    seen: dict[str, tuple[list[str], list[str], list[tuple[str, str]]]] = {}
+    for policy in ("canonical", "local"):
+        reads, targets, artifacts = len(recorded.reads), len(opened.targets), len(opened.artifacts)
+        client = _client(tmp_path / policy, verifiable)
+        results[policy] = client.verify_placements(verifiable.recorded, policy=policy)
+        seen[policy] = (
+            recorded.reads[reads:],
+            opened.targets[targets:],
+            opened.artifacts[artifacts:],
+        )
+    canonical, local = results["canonical"], results["local"]
+    assert local.value == {**canonical.value, "policy": "local"}
+    tables = local.value["tables"]
+    assert isinstance(tables, list)
+    assert [table["status"] for table in tables] == ["verified"] * len(DATASETS)
+    assert seen["local"] == seen["canonical"]
+    assert seen["local"][1] == [P1, P1]  # the canonical location only, never the serving copy
+    described = [
+        [
+            {key: value for key, value in record.describe().items() if key != "policy"}
+            for record in result.records
+        ]
+        for result in (canonical, local)
+    ]
+    assert described[0] == described[1]
+    assert [record.policy for record in local.records] == [Policy.LOCAL] * len(DATASETS)
+    # Mismatches, the cache's limit and budget are as under canonical, before any table is read.
+    with pytest.raises(VerificationFailed) as raised:
+        _client(tmp_path / "wrong", verifiable).verify_placements(
+            verifiable.wrong_first, policy="local"
+        )
+    assert raised.value.policy == "local"
+    sizes = [verifiable.base.size(dataset) for dataset in DATASETS]
+    budget = _client(tmp_path / "canonical", verifiable).cache.usage().size_bytes - 1
+    for name, config in (
+        ("over the cache's", _config(tmp_path / "limited", max_artifact_bytes=min(sizes) - 1)),
+        ("budget", _config(tmp_path / "tight", max_total_bytes=budget)),
+    ):
+        opened.artifacts.clear()
+        with pytest.raises(PolicyRefused, match=name) as refused:
+            _client(tmp_path, verifiable, config=config).verify_placements(
+                verifiable.recorded, policy="local"
+            )
+        assert refused.value.policy == "local" and opened.artifacts == []
+
+
 @pytest.mark.parametrize(
-    "policy", [policy for policy in Policy if policy not in (Policy.OFFLINE, Policy.CANONICAL)]
+    "policy",
+    [policy for policy in Policy if policy not in (Policy.OFFLINE, Policy.CANONICAL, Policy.LOCAL)],
 )
 def test_every_other_policy_is_refused_before_anything_is_read(
     tmp_path: Path, verifiable: Verifiable, recorded: Recorded, opened: Opened, policy: Policy

@@ -21,10 +21,12 @@ that ``verify`` gate:
   verified for every host but this machine, as connectors require.
 * A read opens a **read-only** ``MySQLClient`` (connectors' statement guard refuses anything
   but one read statement) and, through connectors' ``MySQLVerifier``, finds the ledger entry of
-  exactly ``(dataset_id, parquet_sha256)``. The entry must be that table's, record the table's
-  ``content_sha256``, its base catalogue's identity (``ServingTable.catalog_sha256``, when the
-  table carries one) and its declared row count (within :data:`~data_platform_access.serving.
-  MAX_SERVING_ROWS`), or nothing is read: no other entry, table or version is ever used. The
+  exactly ``(dataset_id, parquet_sha256)``. A table that names no base catalogue
+  (``ServingTable.catalog_sha256`` is ``None``) is refused before anything is read, as every
+  serving reader refuses it. The entry must be that table's, record the table's
+  ``content_sha256``, its base catalogue's identity (``ServingTable.catalog_sha256``) and its
+  declared row count (within :data:`~data_platform_access.serving.MAX_SERVING_ROWS`), or
+  nothing is read: no other entry, table or version is ever used. The
   physical table is the entry's, quoted by connectors' ``quote_identifier``. Its column type
   families must be those connectors' ``PublicationPlan`` expects for the declared columns
   (:func:`expected_families`). Only then is the whole table read with ``MySQLVerifier.
@@ -138,15 +140,23 @@ def _refused(location: Location, table: ServingTable, reason: str) -> Verificati
 def accepted_entry(verifier: MySQLVerifier, location: Location, table: ServingTable) -> LedgerEntry:
     """The ledger entry of ``table`` at ``location``, checked before any row of it is read.
 
-    Exactly the entry of ``(table.dataset_id, table.parquet_sha256)`` is looked up, read-only;
-    none is :class:`~data_platform_access.errors.ResolutionError`. An entry of another table or
-    Parquet pin, or one whose ``content_sha256`` or row count differs from the table's, or whose
-    ``catalog_sha256`` is not the table's base catalogue (when ``table.catalog_sha256`` is set,
-    as ``ServingTable.of`` sets it from the base entry), is
-    :class:`~data_platform_access.errors.VerificationFailed`; a row count over
+    A table that names no base catalogue (``table.catalog_sha256`` is ``None``) is
+    :class:`~data_platform_access.errors.VerificationFailed` before anything is read: the
+    ledger's catalogue could not be checked. Then exactly the entry of ``(table.dataset_id,
+    table.parquet_sha256)`` is looked up, read-only; none is
+    :class:`~data_platform_access.errors.ResolutionError`. An entry of another table or Parquet
+    pin, or one whose ``content_sha256`` or row count differs from the table's, or whose
+    ``catalog_sha256`` is not the table's base catalogue (``ServingTable.of`` sets it from the
+    base entry), is :class:`~data_platform_access.errors.VerificationFailed`; a row count over
     :data:`~data_platform_access.serving.MAX_SERVING_ROWS` is
     :class:`~data_platform_access.errors.PolicyRefused`. No other entry is ever tried.
     """
+    if table.catalog_sha256 is None:
+        raise VerificationFailed(
+            f"The copy of {table.dataset_id} at {location.label} is refused: the table names no "
+            "base catalogue, so the ledger's catalogue cannot be checked. Nothing was read.",
+            locations=(location.label,),
+        )
     entry = verifier.accepted(table.dataset_id, table.parquet_sha256)
     if entry is None:
         raise ResolutionError(
@@ -164,7 +174,7 @@ def accepted_entry(verifier: MySQLVerifier, location: Location, table: ServingTa
             f"its ledger records the content {entry.content_sha256}, not the table's "
             f"content_sha256 {table.content_sha256}",
         )
-    if table.catalog_sha256 is not None and entry.catalog_sha256 != table.catalog_sha256:
+    if entry.catalog_sha256 != table.catalog_sha256:
         raise _refused(
             location,
             table,
@@ -400,9 +410,9 @@ class Relational:
         ``preferred`` or ``remote`` is read whole by :class:`MySQLTableReader` and verified
         against the table's ``content_sha256``; ``provider`` names the one location ``remote``
         reads. A v1 or v2 identity reads the canonical Parquet exactly as ``load`` does, under
-        ``offline`` or ``canonical``. ``columns`` and ``filters`` are ``load``'s; they and
-        ``limit`` (a positive integer, or ``None`` for every row) are applied to the verified
-        table, never sent to a server.
+        ``offline``, ``canonical`` or ``local``. ``columns`` and ``filters`` are ``load``'s;
+        they and ``limit`` (a positive integer, or ``None`` for every row) are applied to the
+        verified table, never sent to a server.
 
         The rows are returned in one order whatever the location read (:func:`ordered`: by
         every column of the result, ascending, nulls last), so a ``limit`` takes the same rows

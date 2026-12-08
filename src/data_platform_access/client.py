@@ -209,8 +209,10 @@ _PROBED = (Policy.CANONICAL, Policy.LOCAL, Policy.PREFERRED, Policy.REMOTE)
 archive."""
 _CACHE_ONLY = Router(Targets({}))
 """Routes the reads that need no location (a cache hit, offline) for a client without a router."""
-_VERIFYING = (Policy.OFFLINE, Policy.CANONICAL)
-"""The policies of :meth:`DataClient.verify_placements`: the cache, then one canonical location."""
+_VERIFYING = frozenset({Policy.OFFLINE, *CANONICAL_READS})
+"""The policies of :meth:`DataClient.verify_placements`: the cache, then one canonical location.
+``local`` reads exactly as ``canonical`` (:data:`~data_platform_access.policy.CANONICAL_READS`),
+so it proves the same canonical Parquet."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1614,19 +1616,21 @@ class DataClient:
         """Prove a placement catalogue's content hashes against its tables' canonical Parquet.
 
         ``version`` is the placement catalogue's full SHA-256. The catalogue and its base are
-        read as ``load`` reads them (the cache, then under ``canonical`` the archive), verified
-        and bound. The sizes of the tables to fetch are checked against the cache's limit and
-        budget together, before any is fetched. Then each table, in dataset order: its canonical
-        Parquet is read verified by its Parquet SHA-256 from the cache or, under ``canonical``,
-        from its one canonical location through the router (never another location, never
-        another version; a refused or failed location fails the call), and the canonical
-        content hash of its rows (:func:`~data_platform_access.content.
+        read as ``load`` reads them (the cache, then under ``canonical`` or ``local`` the
+        archive), verified and bound. The sizes of the tables to fetch are checked against the
+        cache's limit and budget together, before any is fetched. Then each table, in dataset
+        order: its canonical Parquet is read verified by its Parquet SHA-256 from the cache or,
+        under ``canonical`` or ``local``, from its one canonical location through the router
+        (never another location, never another version; a refused or failed location fails the
+        call), and the canonical content hash of its rows (:func:`~data_platform_access.content.
         content_sha256_of_parquet`, in the base entry's declared columns and row count) is
         compared with the one the catalogue records. The first mismatch raises
         :class:`~data_platform_access.errors.VerificationFailed`, and no later table is read.
 
-        ``policy`` is ``offline`` or ``canonical`` (the client's when ``None``); every other
-        policy is :class:`~data_platform_access.errors.PolicyNotSupported`. A version the cache
+        ``policy`` is ``offline``, ``canonical`` or ``local`` (the client's when ``None``):
+        ``local`` reads exactly as ``canonical`` (``CANONICAL_READS``), so it proves the same
+        canonical Parquet, and its records name ``local``. Every other policy is
+        :class:`~data_platform_access.errors.PolicyNotSupported`. A version the cache
         holds as a v1, v2 or v3 catalogue is refused. The value is a report: the identity, the
         base, the policy, and per table its dataset ID, Parquet SHA-256, the content hash found,
         and ``status`` ``verified`` (it equals the recorded one) or ``unrecorded`` (the
@@ -1637,9 +1641,9 @@ class DataClient:
         if selected not in _VERIFYING:
             raise PolicyNotSupported(
                 "verify_placements reads each table's canonical Parquet from the cache, then "
-                "from its one canonical location, and nothing else: it runs under offline or "
-                f"canonical, and {selected.value} is refused rather than replaced by another "
-                "policy.",
+                "from its one canonical location, and nothing else: it runs under offline, "
+                f"canonical or local, and {selected.value} is refused rather than replaced by "
+                "another policy.",
                 policy=selected,
             )
         _version(version, selected)
@@ -1659,7 +1663,7 @@ class DataClient:
             [(item.entry.parquet_sha256, item.entry.size_bytes) for item in catalogue.placements],
             whole="The placement catalogue",
             unit="table",
-            fetches=selected is Policy.CANONICAL,
+            fetches=selected in CANONICAL_READS,
         )
         cache_location = self._cache.location(EntryKind.PARQUET)
         tables: list[dict[str, object]] = []

@@ -232,6 +232,43 @@ All notable changes to this package are recorded here. Versions follow semantic 
   table under `preferred` and `remote`.
 - The `duckdb` extra (A10a's) now also enables federated queries; CI installs the wheel with it.
 
+<!-- A12 serving readers' consistency: relational, documents, client -->
+
+### Changed
+
+**A12: serving readers' consistency.** The serving readers of A8 (MySQL, TiDB), A9 (MongoDB) and
+A10a (DuckDB, MotherDuck) now follow one rule in three edge cases, and `verify_placements` takes
+`local`:
+
+- A missing driver: building A9's reader without PyMongo (`documents.mongodb_reader`,
+  `require_driver`) raises a `TargetError` naming `data-platform-access[mongodb]`, no longer
+  DataExcept's `DependencyError`, as A8 does for PyMySQL and A10a for DuckDB. The client reports
+  it as a location with no usable target (`ResolutionError`), so `preferred` moves on to the next
+  location (the canonical Parquet) and `remote` fails naming the extra; the `DependencyError`
+  propagated under every policy. A10b's `analytics` query, which is not a serving reader and has
+  no location to move on to, keeps its `DependencyError` for a missing DuckDB.
+- A `ServingTable` that names no base catalogue (`catalog_sha256` is `None`, which
+  `ServingTable.of` never gives): A8 (`relational.accepted_entry`), A9
+  (`documents.read_documents`) and A10a (`AnalyticalReader.read_rows`) refuse it as
+  `VerificationFailed` before anything is read (no connection, statement or ledger query), with
+  one reason: the table names no base catalogue, so the ledger's catalogue cannot be checked. A8
+  read such a table, checking only its Parquet pin, content hash and row count; A9 refused it as
+  `ResolutionError`, which it still raises for a table without a key; A10a refused it only after
+  its ledger lookup.
+- No ledger entry for the pin: A9 (`documents.read_documents`) raises `ResolutionError`, as A8
+  and A10a do, no longer `VerificationFailed`: the copy cannot be located. Only the pin's entry
+  is asked for; `preferred` moves on to the next location and `remote` fails, as for A8. An
+  entry that exists but disagrees (another pin, content hash, catalogue, dataset, count or
+  validator) stays `VerificationFailed`.
+- `DataClient.verify_placements(version, policy="local")`: `local` reads exactly as `canonical`
+  (`CANONICAL_READS`), so it proves the same canonical Parquet from the cache, then the one
+  canonical location, with the cache's limit and budget checked first; its report and records
+  name `local`. `preferred`, `remote` and `hybrid` stay `PolicyNotSupported`.
+- Docstrings and the README name `local` wherever A8's and A9's reads of the canonical Parquet are
+  described, and the README's serving-copies section gains "What every serving reader does": a
+  missing driver, no base catalogue identity, a ledger entry for another pin, the limits and a
+  changed copy, with the error and what `preferred` and `remote` do.
+
 ## [0.1.0] - 2026-12-07
 
 First version: the retrieval policies and the verified cache, the public-registry transport for

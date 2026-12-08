@@ -18,23 +18,26 @@ of that ``verify`` gate.
   before. Nothing about the connection comes from the catalogue, and no host, user, database,
   URI or query string reaches an error.
 * :func:`read_documents` is its read, over connectors' ``MongoDocumentStore`` or any source of
-  the same four read operations (:class:`DocumentSource`), and nothing else: the ledger entry
-  of exactly the table's pin (its ``content_sha256`` must be the table's, its
-  ``catalog_sha256`` the base catalogue's when recorded, its document count the declared one,
-  and its collection a name a publication writes; the collection is taken from it, never from
-  the catalogue), then the collection's validator against the table's document contract, then
-  the count against the limit and the declared row count, all before any document is read;
-  then every document (one more than counted is asked for, and refused), each converted back
-  to a row by the contract (core's ``DocumentContract.to_row``, as ``verify`` does), so that a
-  correct copy hashes identically. :func:`~data_platform_access.serving.read_serving` then
-  verifies the rows against the content hash. No write, no index or collection is created,
-  and no query, filter, projection or limit is ever sent to the server.
+  the same four read operations (:class:`DocumentSource`), and nothing else. A table that names
+  no base catalogue (``ServingTable.catalog_sha256`` is ``None``) is refused before anything is
+  read, as every serving reader refuses it. Then the ledger entry of exactly the table's pin
+  (none is a :class:`~data_platform_access.errors.ResolutionError`, as for every serving
+  reader; its ``content_sha256`` must be the table's, its ``catalog_sha256`` the base
+  catalogue's when recorded, its document count the declared one, and its collection a name a
+  publication writes; the collection is taken from it, never from the catalogue), then the
+  collection's validator against the table's document contract, then the count against the
+  limit and the declared row count, all before any document is read; then every document (one
+  more than counted is asked for, and refused), each converted back to a row by the contract
+  (core's ``DocumentContract.to_row``, as ``verify`` does), so that a correct copy hashes
+  identically. :func:`~data_platform_access.serving.read_serving` then verifies the rows against
+  the content hash. No write, no index or collection is created, and no query, filter,
+  projection or limit is ever sent to the server.
 * :meth:`Documents.find` (``client.documents.find``) returns a page of a pinned table's
   documents. Under ``preferred`` and ``remote`` it reads through the router like ``load``,
-  which may reach the verified serving copy; under ``canonical`` and ``offline`` it reads the
-  canonical Parquet as ``load`` does. Either way the verified rows become documents through
-  the same contract (``DocumentContract.to_document``), in key order, so the documents of a
-  version are the same whichever location served them. The filter (equality on declared
+  which may reach the verified serving copy; under ``canonical``, ``local`` and ``offline`` it
+  reads the canonical Parquet as ``load`` does. Either way the verified rows become documents
+  through the same contract (``DocumentContract.to_document``), in key order, so the documents
+  of a version are the same whichever location served them. The filter (equality on declared
   columns), the projection and the page are applied to the verified table afterwards, in this
   process, never by the server; there are no query operators.
 
@@ -44,8 +47,9 @@ without reading the canonical Parquet: ``DocumentContract.from_source`` reads on
 dataset ID, columns and key, so a ``SourceTable`` with no rows gives the same contract.
 
 PyMongo is reached only through connectors' store, which imports it on first use: the
-``mongodb`` extra installs it, and a reader built without it raises dataexcept's
-``DependencyError`` naming the extra. Importing this module imports no driver.
+``mongodb`` extra installs it, and a reader built without it is a
+:class:`~data_platform_access.targets.TargetError` naming the extra, as for every serving
+reader. Importing this module imports no driver.
 """
 
 from __future__ import annotations
@@ -73,7 +77,6 @@ from data_platform_core.config.providers import Capability
 from data_platform_core.documents.contracts import DocumentContract
 from data_platform_core.tables import PublicationError, Row, SourceTable
 from data_platform_lakehouse.archive.catalogue import TableEntry
-from dataexcept import DependencyError
 
 from data_platform_access import outputs
 from data_platform_access.cache import CachedEntry, EntryKind
@@ -209,10 +212,13 @@ def _limit(label: str, table: ServingTable, what: str, count: int, limit: int) -
 
 
 def _serving_contract(table: ServingTable, label: str) -> DocumentContract:
-    if not table.keys or table.catalog_sha256 is None:
+    if table.catalog_sha256 is None:
+        reason = "the table names no base catalogue, so the ledger's catalogue cannot be checked"
+        raise _failed(label, f"{reason}; nothing was read")
+    if not table.keys:
         raise ResolutionError(
-            f"The table {table.dataset_id} was given without its key or base catalogue, so its "
-            f"document contract cannot be rebuilt; nothing was read from {label}.",
+            f"The table {table.dataset_id} was given without its key, so its document contract "
+            f"cannot be rebuilt; nothing was read from {label}.",
             locations=(label,),
         )
     try:
@@ -239,11 +245,20 @@ def _count(value: object) -> int | None:
 def _accepted(
     entry: object, identifier: str, table: ServingTable, label: str, max_rows: int
 ) -> str:
-    """Check the ledger entry of exactly the table's pin; return the collection it names."""
+    """Check the ledger entry of exactly the table's pin; return the collection it names.
+
+    No entry is a :class:`~data_platform_access.errors.ResolutionError`: the copy cannot be
+    located, as A8 and A10a report it. An entry that disagrees is
+    :class:`~data_platform_access.errors.VerificationFailed`.
+    """
     before = "; no document was read"
     if entry is None:
-        reason = f"its provider's ledger ({LEDGER}) records no accepted publication of the pin"
-        raise _failed(label, reason + before)
+        raise ResolutionError(
+            f"The documents at {label} cannot be located: its provider's ledger records no "
+            f"accepted publication of {table.dataset_id} at Parquet SHA-256 "
+            f"{table.parquet_sha256}; no other entry, collection or version is read{before}.",
+            locations=(label,),
+        )
     if not isinstance(entry, Mapping) or entry.get("_id") != identifier:
         raise _failed(label, f"the ledger entry read is not the one of the pin{before}")
     for name, expected in (
@@ -293,13 +308,17 @@ def read_documents(
 ) -> tuple[tuple[str, ...], list[Row]]:
     """Read a serving copy's documents as rows, read-only, as connectors' ``verify`` does.
 
-    In order, and nothing else: ``ledger_get("<dataset>@<parquet sha256>")`` (checked by the
-    rules in the module docstring; the collection is the ledger's), ``validator(collection)``
-    against the table's document contract, ``count(collection)`` against ``max_rows`` and the
-    declared row count, then ``read_all(collection, count + 1)``, which must return exactly
-    ``count`` documents, each converted back to a row by the contract. A difference is
-    :class:`~data_platform_access.errors.VerificationFailed` (a ledger, validator or count
-    difference before any document is read), a count over ``max_rows`` a
+    A table that names no base catalogue (``table.catalog_sha256`` is ``None``) is
+    :class:`~data_platform_access.errors.VerificationFailed` before anything is read: the
+    ledger's catalogue could not be checked. Then, in order, and nothing else:
+    ``ledger_get("<dataset>@<parquet sha256>")`` (checked by the rules in the module docstring;
+    the collection is the ledger's), ``validator(collection)`` against the table's document
+    contract, ``count(collection)`` against ``max_rows`` and the declared row count, then
+    ``read_all(collection, count + 1)``, which must return exactly
+    ``count`` documents, each converted back to a row by the contract. No ledger entry for the
+    pin is a :class:`~data_platform_access.errors.ResolutionError`, before anything else is
+    asked. A difference is :class:`~data_platform_access.errors.VerificationFailed` (a ledger,
+    validator or count difference before any document is read), a count over ``max_rows`` a
     :class:`~data_platform_access.errors.PolicyRefused`; each names ``location`` by its label
     only. Returns the declared column names and the rows, for
     :func:`~data_platform_access.serving.read_serving` to verify against the content hash.
@@ -370,12 +389,16 @@ class MongoRowReader:
 
 
 def require_driver() -> None:
-    """Refuse, naming the extra, a MongoDB read without PyMongo; nothing is imported here."""
+    """Refuse, naming the extra, a MongoDB read without PyMongo; nothing is imported here.
+
+    A :class:`~data_platform_access.targets.TargetError`, as every serving reader reports a
+    missing driver: the client reports it as a location with no usable target, which
+    ``preferred`` moves on from.
+    """
     if find_spec(DRIVER) is None:
-        raise DependencyError(
-            DRIVER,
-            f"Reading a MongoDB serving copy needs the {EXTRA} extra, which is not installed: "
-            f"install data-platform-access[{EXTRA}].",
+        raise TargetError(
+            "Reading a MongoDB serving copy needs PyMongo, which is not installed: install "
+            f"data-platform-access with its {EXTRA} extra (data-platform-access[{EXTRA}]).",
         )
 
 
@@ -385,12 +408,12 @@ def mongodb_reader(
     """Build the reader of a provider's ``mongodb:reader`` target (the ``ReaderFactory``).
 
     Any other target is a :class:`~data_platform_access.targets.TargetError` naming the
-    setting. Without PyMongo, dataexcept's ``DependencyError`` names the ``mongodb`` extra.
-    Then connectors' ``resolve_mongodb`` reads the MongoDB settings from ``environ`` only (no
-    settings file, no legacy name); unusable settings are a ``TargetError`` naming them, never
-    their values. With ``require_least_privilege``, a database user (which connectors does not
-    distinguish from the publisher's) is a :class:`~data_platform_access.targets.
-    TargetRefused`. Nothing is requested here.
+    setting. Without PyMongo, a ``TargetError`` names the ``mongodb`` extra
+    (:func:`require_driver`). Then connectors' ``resolve_mongodb`` reads the MongoDB settings
+    from ``environ`` only (no settings file, no legacy name); unusable settings are a
+    ``TargetError`` naming them, never their values. With ``require_least_privilege``, a
+    database user (which connectors does not distinguish from the publisher's) is a
+    :class:`~data_platform_access.targets.TargetRefused`. Nothing is requested here.
     """
     provider = setting.provider_id
     if setting.kind != TARGET_KIND or setting.argument != TARGET_ROLE:
@@ -611,10 +634,10 @@ class Documents:
         ``version`` and ``provider`` are as in :meth:`DataClient.load
         <data_platform_access.client.DataClient.load>`: a placement catalogue's identity is
         read through the router (``remote`` reads the location ``provider`` names, which may be
-        a MongoDB serving copy), a v1 or v2 identity under ``offline`` or ``canonical`` from the
-        canonical Parquet. ``filter`` maps declared columns to values, each compared for
-        equality (``None`` is refused, as in ``load``); ``projection`` names the declared
-        columns each document keeps besides ``_id``; ``limit`` is from 1 to
+        a MongoDB serving copy), a v1 or v2 identity under ``offline``, ``canonical`` or
+        ``local`` from the canonical Parquet. ``filter`` maps declared columns to values, each
+        compared for equality (``None`` is refused, as in ``load``); ``projection`` names the
+        declared columns each document keeps besides ``_id``; ``limit`` is from 1 to
         :data:`MAX_LIMIT`; ``page_token`` is the ``next_page_token`` of the previous page of
         the same query (dataset, version, filter and projection), and any other token is
         refused.

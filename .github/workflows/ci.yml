@@ -652,14 +652,13 @@ jobs:
 
           # A9 document reads: the mongodb extra. From the installed wheel: importing the
           # documents module loads no driver and registers the reader of mongodb/documents
-          # locations; a reader built without PyMongo is a DependencyError naming the extra, and
-          # with it a reader of a local deployment is built offline, without a database user
-          # (least privilege unknown). Nothing is requested.
+          # locations; a reader built without PyMongo is a TargetError naming the extra (A12: as
+          # every serving reader reports a missing driver), and with it a reader of a local
+          # deployment is built offline, without a database user (least privilege unknown).
+          # Nothing is requested.
           def check_documents():
-              from dataexcept import DependencyError
-
               from data_platform_access.documents import READER, DocumentPage, mongodb_reader
-              from data_platform_access.targets import TargetSetting, reader_for
+              from data_platform_access.targets import TargetError, TargetSetting, reader_for
 
               assert not any(sys.modules.get(name) for name in ("pymongo", "bson"))
               assert reader_for("mongodb", "documents") is READER
@@ -673,7 +672,7 @@ jobs:
               if importlib.util.find_spec("pymongo") is None:
                   try:
                       mongodb_reader(setting, local, False)
-                  except DependencyError as error:
+                  except TargetError as error:
                       assert "data-platform-access[mongodb]" in str(error), error
                   else:
                       raise AssertionError("a MongoDB reader was built without PyMongo")

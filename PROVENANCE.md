@@ -539,3 +539,24 @@ Tests:
 | `README.md` | - | A10b lines: the A10b subsection (federated queries, the lock-down, limits, `local`, what is refused, ADR 0007 status); outside it, the introduction's policies and list, the import-direction row, the `duckdb` extra's use, A1's `policy` row, A7's policy list and placement recognition, a verb tense in A10a's, and the development paragraph |
 | `CHANGELOG.md` | - | A10b entries under `[Unreleased]`, after A10a's |
 | `.github/workflows/ci.yml` | - | A10b section of the import check (no module loads DuckDB on import; with the extra, the lock-down refusing a file and reading a registered Arrow table, a refused `DROP` and an offline miss; without it, the extra named) and a wheel install with the `duckdb` extra; outside it, the extras map gains `duckdb`, and A1's and A7's assertions of the implemented and routed policies |
+
+## A12: serving readers' consistency
+
+New code. No file comes from another repository: the serving readers of A8, A9 and A10a are
+aligned on what A8 and A10a already did for a missing driver and for no ledger entry of the pin,
+on one refusal, before anything is read, of a table that names no base catalogue, and
+`verify_placements` on A10b's `CANONICAL_READS`.
+
+| File here | Original path at the source commit | Treatment |
+|---|---|---|
+| `src/data_platform_access/documents.py` | - | A12 lines: `require_driver` raises `TargetError` naming the extra (the `dataexcept` import goes); `_serving_contract` refuses a table that names no base catalogue as `VerificationFailed` before anything is read, and one without a key as `ResolutionError`, as before; `_accepted` raises `ResolutionError` for no ledger entry of the pin, naming no collection; the module, `read_documents`, `_accepted`, `require_driver`, `mongodb_reader` and `find` docstrings |
+| `src/data_platform_access/relational.py` | - | A12 lines: `accepted_entry` refuses a table that names no base catalogue before the ledger lookup, then always compares the ledger's catalogue; the module, `accepted_entry` and `select` docstrings |
+| `src/data_platform_access/analytical.py` | - | A12 lines: `_require_catalogue`, called by `read_rows` before any session is opened, refuses a table that names no base catalogue with A8's and A9's reason; the check leaves `_check_entry`; the module and `read_rows` docstrings |
+| `tests/test_analytical.py` | - | A12 lines: the table without a base catalogue is refused with no connection and no statement (so no ledger query), and the same recording reader connects and asks the ledger when the table names its catalogue |
+| `src/data_platform_access/client.py` | - | A12 lines: `_VERIFYING` takes `CANONICAL_READS`; `verify_placements` checks the budget under `CANONICAL_READS`, and its message and docstring name `local`. No router or other client change |
+| `tests/test_relational.py` | - | A12 lines: the hand-built table without a catalogue is now refused, with no connection, transaction or statement recorded |
+| `tests/test_documents.py` | - | A12 lines: PyMongo missing as a `TargetError` (in process, in a fresh interpreter, and through the client: `remote` names the extra, `preferred` reads the canonical Parquet); a table that names no base catalogue, with or without a key, `VerificationFailed` with nothing read (moved out of the `ResolutionError` cases); no ledger entry for the pin a `ResolutionError` after the one ledger call (moved out of the `VerificationFailed` cases), and through the client, as A8's test does: `remote` fails and `preferred` reads the canonical Parquet, the server asked only for the pin's entry each time |
+| `tests/test_client_verify_placements.py` | - | A12 lines: `local` proves what `canonical` proves from the same archive objects and locations, with records naming `local`, and refuses a mismatch, the limit and the budget as `canonical` does; `local` leaves the refused policies |
+| `README.md` | - | A12 lines: "What every serving reader does" in A7b's subsection; `local` in A7b's, A8's, A9's and A10b's text on the policies; A8's, A9's and A10a's text on a missing driver and a table without a base catalogue; A9's text on no ledger entry for the pin |
+| `CHANGELOG.md` | - | A12 entry under `[Unreleased]`, after A10b's |
+| `.github/workflows/ci.yml` | - | A12 lines in the import check's A9 section: `TargetError` in place of `DependencyError` |
