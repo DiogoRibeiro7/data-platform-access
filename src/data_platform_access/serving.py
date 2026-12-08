@@ -103,6 +103,9 @@ class ServingTable:
     catalog_sha256: str | None = None
     """A10a: the base catalogue's identity (the entry's ``catalog_sha256``, not the placement's),
     which connectors' publication ledgers record with each copy; ``None`` when not known."""
+    keys: tuple[str, ...] = ()
+    """A9: the declared key, the base entry's grain, in order (a document's ``_id`` is made of
+    it, and a document collection's validator depends on it); empty when not given."""
 
     @classmethod
     def of(cls, placement: Placement) -> ServingTable:
@@ -123,6 +126,7 @@ class ServingTable:
             rows=entry.rows,
             size_bytes=entry.size_bytes,
             catalog_sha256=entry.catalog_sha256,
+            keys=tuple(entry.definition.grain),
         )
 
     @property

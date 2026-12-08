@@ -599,6 +599,40 @@ jobs:
 
           check_content()
 
+          # A9 document reads: the mongodb extra. From the installed wheel: importing the
+          # documents module loads no driver and registers the reader of mongodb/documents
+          # locations; a reader built without PyMongo is a DependencyError naming the extra, and
+          # with it a reader of a local deployment is built offline, without a database user
+          # (least privilege unknown). Nothing is requested.
+          def check_documents():
+              from dataexcept import DependencyError
+
+              from data_platform_access.documents import READER, DocumentPage, mongodb_reader
+              from data_platform_access.targets import TargetSetting, reader_for
+
+              assert not any(sys.modules.get(name) for name in ("pymongo", "bson"))
+              assert reader_for("mongodb", "documents") is READER
+              assert DocumentPage((), None, 0).total == 0
+              variable = "DATA_PLATFORM_TARGET_EXAMPLE_DOCS"
+              setting = TargetSetting("example-docs", variable, "mongodb", "reader")
+              local = {
+                  "MONGODB_URI": "mongodb://localhost:27017/",
+                  "MONGODB_DATABASE": "example_db",
+              }
+              if importlib.util.find_spec("pymongo") is None:
+                  try:
+                      mongodb_reader(setting, local, False)
+                  except DependencyError as error:
+                      assert "data-platform-access[mongodb]" in str(error), error
+                  else:
+                      raise AssertionError("a MongoDB reader was built without PyMongo")
+              else:
+                  reader = mongodb_reader(setting, local, True)
+                  assert reader.least_privilege is None
+
+
+          check_documents()
+
           # A10a analytical: the duckdb extra, which the environments above do not install. From
           # the installed wheel: importing the module registered the reader of duckdb/table
           # locations, with the columnar-analytics capability; a MotherDuck target other than
@@ -682,3 +716,48 @@ jobs:
           name: dist
           path: dist/
           if-no-files-found: error
+
+  # A9 document reads: connectors publishes into a local MongoDB service container and access
+  # reads the copy under remote, verified and read-only. The service runs on the runner only:
+  # no secret, no hosted deployment, no user (MONGODB_URI is a literal local URI).
+  mongodb:
+    name: MongoDB service (Python 3.12)
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Poetry
+        run: pipx install poetry==2.5.1
+
+      - name: Configure Poetry in-project venv
+        run: poetry config virtualenvs.in-project true
+
+      - name: Install locked dependencies with the mongodb extra
+        run: |
+          poetry check --lock
+          poetry sync --extras mongodb --no-interaction
+
+      - name: Publish with connectors and read with access against the service
+        env:
+          DATA_PLATFORM_ACCESS_MONGODB_SERVICE: "1"
+          MONGODB_URI: mongodb://127.0.0.1:27017/
+          MONGODB_DATABASE: dpa_ci
+        run: poetry run pytest -q -rs -m mongodb_service tests/integration
