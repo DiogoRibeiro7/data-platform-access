@@ -69,6 +69,11 @@ OPTIONAL_IMPORTS: dict[str, frozenset[str]] = {
     # A7b content and serving: no extra. ``content`` reads Parquet with pyarrow and connectors'
     # ``read_parquet_rows`` and hashes with core; ``serving`` reaches no service itself (a row
     # reader is given to it), and registers no reader.
+    #
+    # A10a analytical: no import of its own. ``analytical`` reaches DuckDB (the ``duckdb``
+    # extra) and MotherDuck only through connectors' ``analytical.engine``, which imports DuckDB
+    # when a session opens; it checks that DuckDB is installed with ``importlib.util.find_spec``,
+    # which imports nothing.
 }
 """Third-party top-level packages each named module may import, as an optional extra."""
 EXTRAS = {"pandas": "pandas", "polars": "polars"}
