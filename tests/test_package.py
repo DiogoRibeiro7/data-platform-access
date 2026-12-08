@@ -91,11 +91,11 @@ def test_the_core_pin_agrees_with_connectors() -> None:
 
 
 LAKEHOUSE = "data-platform-lakehouse"
-LAKEHOUSE_TAG = "v0.2.0"
+LAKEHOUSE_TAG = "v0.3.0"
 """The lakehouse's release tag (A3 pinned commit b2eb75a and A4 commit 73645f4 of its main
 branch, before it was tagged; A6 moved the pin to the tag v0.1.0, which adds the partitioned
-archive; the move to connectors v0.2.0 brought tag v0.2.0, which requires it)."""
-LAKEHOUSE_COMMIT = "5acef0ce2e748388dfaba737f2c41bae3823c069"
+archive; the move to connectors v0.2.0 brought tag v0.2.0, and v0.3.0 adds XLSX curation)."""
+LAKEHOUSE_COMMIT = "268caddba8e01b06124a5506d66053c356ec2871"
 """The commit the tag names, which the lock and the environment record."""
 
 
