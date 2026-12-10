@@ -11,11 +11,13 @@ commit of that repository, whose full history stays there unmodified.
 - Licence: MIT at extraction, with the source repository's copyright notice; the PolyForm
   Noncommercial License 1.0.0 since 2026-12-10 ([LICENSE](LICENSE)). Releases up to and
   including `v0.3.0` remain available under the MIT License.
-- Depends on: `data-platform-core` `v0.2.0` and `data-platform-connectors` `v0.2.0` (with its
-  `s3` extra; `v0.1.0` in access 0.1.0), which requires the same core tag.
+- Depends on: `data-platform-core` `v0.2.1` and `data-platform-connectors` `v0.2.1` (with its
+  `s3` extra; `v0.1.0` in access 0.1.0, `v0.2.0` in access 0.2.0 and 0.3.0), which requires the
+  same core tag.
   `data-platform-lakehouse` is added by the first pull request that uses it (A3), and pinned by
   its tag (`v0.1.0` since A6, in access 0.1.0; `v0.2.0` since the pin move below, in access
-  0.2.0), which requires the same core and connectors tags.
+  0.2.0; `v0.3.0` in access 0.3.0; `v0.3.1` in access 0.3.1), which requires the same core and
+  connectors tags.
 - Second source, for A2 only: <https://github.com/DiogoRibeiro7/Medium-Blog> (see
   [A2](#a2-registry-transport)).
 
@@ -564,3 +566,16 @@ on one refusal, before anything is read, of a table that names no base catalogue
 | `README.md` | - | A12 lines: "What every serving reader does" in A7b's subsection; `local` in A7b's, A8's, A9's and A10b's text on the policies; A8's, A9's and A10a's text on a missing driver and a table without a base catalogue; A9's text on no ledger entry for the pin |
 | `CHANGELOG.md` | - | A12 entry under `[Unreleased]`, after A10b's |
 | `.github/workflows/ci.yml` | - | A12 lines in the import check's A9 section: `TargetError` in place of `DependencyError` |
+
+## 0.3.1 The licence
+
+Nothing was extracted. The code is that of `v0.3.0`: only the licence changed, to the PolyForm
+Noncommercial License 1.0.0 (pull request #20), with the version and the pins, which move to
+core `v0.2.1` (`11ea047d36dc5c1bc38b3950cd68f2c1568b94e3`), connectors `v0.2.1` (`ceb498c094f7d2774f17a18a996bdffe5f55c9ce`) and
+lakehouse `v0.3.1` (`e439c525d1b8a321114a0c059e672a52075465ed`), their earlier code under the same licence.
+
+| File here | Treatment |
+|---|---|
+| `pyproject.toml`, `poetry.lock`, `src/data_platform_access/__init__.py` | version 0.3.1; core and connectors `v0.2.1`, lakehouse `v0.3.1` |
+| `tests/test_package.py`, `.github/workflows/ci.yml` | the pins and the lakehouse version they expect |
+| `README.md`, `CHANGELOG.md`, `PROVENANCE.md` | the dependency table and note, the install examples, the 0.3.1 entry and this section |
