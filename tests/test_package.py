@@ -26,8 +26,8 @@ MODULES = sorted(
     )
 )
 SUBPACKAGES = ("contracts", "transports")
-CORE_PIN = "data-platform-core.git@v0.2.0"
-CONNECTORS_PIN = "data-platform-connectors.git@v0.2.0"
+CORE_PIN = "data-platform-core.git@v0.2.1"
+CONNECTORS_PIN = "data-platform-connectors.git@v0.2.1"
 DRIVERS = (
     "pandas",
     "polars",
@@ -91,11 +91,12 @@ def test_the_core_pin_agrees_with_connectors() -> None:
 
 
 LAKEHOUSE = "data-platform-lakehouse"
-LAKEHOUSE_TAG = "v0.3.0"
+LAKEHOUSE_TAG = "v0.3.1"
 """The lakehouse's release tag (A3 pinned commit b2eb75a and A4 commit 73645f4 of its main
 branch, before it was tagged; A6 moved the pin to the tag v0.1.0, which adds the partitioned
-archive; the move to connectors v0.2.0 brought tag v0.2.0, and v0.3.0 adds XLSX curation)."""
-LAKEHOUSE_COMMIT = "268caddba8e01b06124a5506d66053c356ec2871"
+archive; the move to connectors v0.2.0 brought tag v0.2.0, v0.3.0 adds XLSX curation, and v0.3.1
+is that code under the PolyForm Noncommercial License)."""
+LAKEHOUSE_COMMIT = "e439c525d1b8a321114a0c059e672a52075465ed"
 """The commit the tag names, which the lock and the environment record."""
 
 

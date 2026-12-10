@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "data-platform-access"
-version = "0.3.0"
+version = "0.3.1"
 description = "The data access SDK of the data platform: discovery, verified retrieval of pinned versions and a verified offline cache."
 authors = []
 readme = "README.md"
@@ -9,14 +9,14 @@ packages = [{ include = "data_platform_access", from = "src" }]
 
 [tool.poetry.dependencies]
 python = ">=3.11,<3.15"
-# Both by Git tag (ADR 0002). Connectors v0.2.0 requires the same core tag, and must: two tags of
+# Both by Git tag (ADR 0002). Connectors v0.2.1 requires the same core tag, and must: two tags of
 # one package cannot be installed together (tests/test_package.py checks that the pins agree).
-data-platform-core = { git = "https://github.com/DiogoRibeiro7/data-platform-core.git", tag = "v0.2.0" }
-data-platform-connectors = { git = "https://github.com/DiogoRibeiro7/data-platform-connectors.git", tag = "v0.2.0", extras = ["s3"] }
-# By Git tag as well: v0.3.0 (adds flat XLSX curation). It requires
+data-platform-core = { git = "https://github.com/DiogoRibeiro7/data-platform-core.git", tag = "v0.2.1" }
+data-platform-connectors = { git = "https://github.com/DiogoRibeiro7/data-platform-connectors.git", tag = "v0.2.1", extras = ["s3"] }
+# By Git tag as well: v0.3.1 (the code of v0.3.0, which adds flat XLSX curation). It requires
 # the same core and connectors tags as above (tests/test_package.py checks it), and none of its
 # extras: access uses its raw mirror and archive catalogues, which need no driver.
-data-platform-lakehouse = { git = "https://github.com/DiogoRibeiro7/data-platform-lakehouse.git", tag = "v0.3.0" }
+data-platform-lakehouse = { git = "https://github.com/DiogoRibeiro7/data-platform-lakehouse.git", tag = "v0.3.1" }
 # Required, with the constraint connectors uses: its errors are part of the public API.
 DataExcept = "1.2.0"
 # Required: Arrow is the SDK's tabular representation. The constraint is connectors' (what
