@@ -4,7 +4,7 @@ version = "0.3.0"
 description = "The data access SDK of the data platform: discovery, verified retrieval of pinned versions and a verified offline cache."
 authors = []
 readme = "README.md"
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
 packages = [{ include = "data_platform_access", from = "src" }]
 
 [tool.poetry.dependencies]

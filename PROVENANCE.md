@@ -8,7 +8,9 @@ commit of that repository, whose full history stays there unmodified.
 - Source repository: <https://github.com/DiogoRibeiro7/data-platform-lab>
 - Source commit: `d8ad4d5172dd04691b3c634fe0d9690c249b4dc3` (`main`, "Merge pull request #180
   from DiogoRibeiro7/refactor/parquet-row-reader", 2026-12-07)
-- Licence: MIT, with the source repository's copyright notice ([LICENSE](LICENSE))
+- Licence: MIT at extraction, with the source repository's copyright notice; the PolyForm
+  Noncommercial License 1.0.0 since 2026-12-10 ([LICENSE](LICENSE)). Releases up to and
+  including `v0.3.0` remain available under the MIT License.
 - Depends on: `data-platform-core` `v0.2.0` and `data-platform-connectors` `v0.2.0` (with its
   `s3` extra; `v0.1.0` in access 0.1.0), which requires the same core tag.
   `data-platform-lakehouse` is added by the first pull request that uses it (A3), and pinned by
@@ -94,9 +96,10 @@ Tests:
 New code. The transport replaces the public-registry transport of the Medium-Blog research
 repository and behaves like it, but none of that repository's code, comments or docstrings is
 copied: its `LICENSE` is the Apache License 2.0 (GitHub's licence detection, checked on
-2026-12-07) while this package is MIT, and the copyright holder has not yet decided whether its
-code may be reused here. Medium-Blog's behaviour was frozen by value instead, by running its
-functions on shared cases. The URL and path checks adapt the lab's (MIT, like this repository).
+2026-12-07) while this package was MIT at the time (PolyForm Noncommercial 1.0.0 since
+2026-12-10), and the copyright holder has not yet decided whether its code may be reused
+here. Medium-Blog's behaviour was frozen by value instead, by running its functions on shared
+cases. The URL and path checks adapt the lab's (same copyright holder; MIT at the time).
 
 - Medium-Blog commit: `df3517ccc278588d742f2944983417a479074414` (`main`, "Rebuild the Projects
   list in README.md", 2026-12-06), run with the lab's `research/raw.py` and
