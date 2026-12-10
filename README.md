@@ -63,7 +63,7 @@ fails on any import outside these rules, including imports inside functions, und
 project, bucket or host names.
 
 The lakehouse is a dependency since A3, pinned by its Git tag since A6. Version 0.3.0 of access
-pins lakehouse `v0.3.0` to read catalogues containing `xlsx-flat` tables, without any of its extras; version 0.3.1 pins `v0.3.1`, the same code under the PolyForm Noncommercial License. That tag requires the same core and connectors tags
+pins lakehouse `v0.3.0` to read catalogues containing `xlsx-flat` tables, without any of its extras; version 0.3.1 pins `v0.3.1`, the same code under the PolyForm Noncommercial License; version 0.4.0 pins `v0.4.0`, to read catalogues containing the Weekly Oil Bulletin and AMECO tables. That tag requires the same core and connectors tags
 as this package, which
 [`tests/test_package.py`](tests/test_package.py) checks.
 
@@ -71,7 +71,7 @@ as this package, which
 
 | Extra | Installs | Used for |
 |---|---|---|
-| (none) | `data-platform-core` v0.2.1, `data-platform-connectors` v0.2.1 with its `s3` extra (boto3), `data-platform-lakehouse` v0.3.1 (no extra), `DataExcept` 1.2.0, `pyarrow` >=17.0.0 (locked at 26.0.1) | every module imports; results as Arrow tables, record batches, Python records or files |
+| (none) | `data-platform-core` v0.2.1, `data-platform-connectors` v0.2.1 with its `s3` extra (boto3), `data-platform-lakehouse` v0.4.0 (no extra), `DataExcept` 1.2.0, `pyarrow` >=17.0.0 (locked at 26.0.1) | every module imports; results as Arrow tables, record batches, Python records or files |
 | `pandas` | `pandas` >=2.2,<4.0 | results as pandas DataFrames |
 | `polars` | `polars` >=1.0,<3.0 | results as polars DataFrames |
 | `mysql` | `pymysql` >=1.1,<2.0 (locked at 1.2.4), the driver of connectors' `mysql` extra | reading serving copies in TiDB or MySQL (A8, `relational`) |
@@ -1561,16 +1561,16 @@ Poetry:
 
 ```toml
 [tool.poetry.dependencies]
-data-platform-access = { git = "https://github.com/DiogoRibeiro7/data-platform-access.git", tag = "v0.3.1" }
+data-platform-access = { git = "https://github.com/DiogoRibeiro7/data-platform-access.git", tag = "v0.4.0" }
 # or, with extras (pandas, polars, mysql, mongodb, duckdb; see Extras above):
-# data-platform-access = { git = "https://github.com/DiogoRibeiro7/data-platform-access.git", tag = "v0.3.1", extras = ["pandas"] }
+# data-platform-access = { git = "https://github.com/DiogoRibeiro7/data-platform-access.git", tag = "v0.4.0", extras = ["pandas"] }
 ```
 
 pip:
 
 ```sh
-pip install "data-platform-access @ git+https://github.com/DiogoRibeiro7/data-platform-access.git@v0.3.1"
-pip install "data-platform-access[pandas,polars] @ git+https://github.com/DiogoRibeiro7/data-platform-access.git@v0.3.1"
+pip install "data-platform-access @ git+https://github.com/DiogoRibeiro7/data-platform-access.git@v0.4.0"
+pip install "data-platform-access[pandas,polars] @ git+https://github.com/DiogoRibeiro7/data-platform-access.git@v0.4.0"
 ```
 
 Python 3.11 to 3.14.
