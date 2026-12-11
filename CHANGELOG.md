@@ -5,6 +5,17 @@ All notable changes to this package are recorded here. Versions follow semantic 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
+### Changed
+
+- Pin `data-platform-lakehouse` v0.5.0 at `cb2440187e3562dea4f16d768259884d35e8377c`, so access
+  installs beside pipelines 0.6.0. That release adds the generic Silver recipe's
+  `omit_rows_without` and changes nothing readers check: a catalogue curated with it was also read
+  and verified by access 0.4.0. Core and connectors stay at v0.2.1.
+- Synchronise the lockfile, package pin checks and installed-wheel smoke tests. No other
+  dependency or behaviour changes.
+
 ## [0.4.0] - 2026-12-10
 
 ### Changed

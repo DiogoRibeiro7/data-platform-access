@@ -442,7 +442,7 @@ jobs:
               from data_platform_access.errors import NotInCache
               from data_platform_access.outputs import SelectionError
 
-              assert importlib.metadata.version("data-platform-lakehouse") == "0.4.0"
+              assert importlib.metadata.version("data-platform-lakehouse") == "0.5.0"
               with tempfile.TemporaryDirectory() as directory:
                   settings = {"DATA_PLATFORM_CACHE_DIR": directory, "DATA_PLATFORM_POLICY": "offline"}
                   client = DataClient.from_env(settings)
